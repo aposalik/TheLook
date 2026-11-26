@@ -24,6 +24,7 @@ import {
 } from "@/lib/studio/editor";
 import { exportStudioPreview } from "@/lib/studio/export-preview";
 import { analyzeManualLook, type ManualLookAnalysis } from "@/lib/studio/analysis";
+import type { ManualGeminiCritique } from "@/lib/studio/gemini-critic";
 import StudioArtboard from "./StudioArtboard";
 import WardrobeDock from "./WardrobeDock";
 
@@ -113,6 +114,9 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
   const [exporting, setExporting] = useState(false);
   const [savingLook, setSavingLook] = useState(false);
   const [analysis, setAnalysis] = useState<ManualLookAnalysis | null>(null);
+  const [critique, setCritique] = useState<ManualGeminiCritique | null>(null);
+  const [critiqueWarning, setCritiqueWarning] = useState<string | null>(null);
+  const [critiquing, setCritiquing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -222,6 +226,19 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
     showToast(next.hardValid ? "Deterministic analysis complete." : "Analysis found creative compatibility warnings.");
   }, [isVerifiedAccount, persistence.currentSnapshot, persistence.lookId, showToast]);
 
+  const critiqueWithGemini = useCallback(async () => {
+    const document = persistence.currentSnapshot;
+    if (!document || !persistence.lookId) { showToast("Save this outfit to Looks before requesting a visual critique."); return; }
+    setCritiquing(true);
+    try {
+      const response = await fetch(`/api/studio/looks/${persistence.lookId}/critique`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ document }) });
+      if (!response.ok) throw new Error("Visual critique failed.");
+      const result = await response.json() as { deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string };
+      setAnalysis(result.deterministic); setCritique(result.critique); setCritiqueWarning(result.warning ?? null);
+      showToast(result.critique ? "Gemini visual critique complete." : result.warning ?? "Deterministic analysis is ready.");
+    } finally { setCritiquing(false); }
+  }, [persistence.currentSnapshot, persistence.lookId, showToast]);
+
   async function saveToLooks() {
     if (!editor.present.nodes.length) {
       showToast("Add at least one wardrobe piece before saving.");
@@ -295,6 +312,7 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
               <span aria-hidden="true">◇</span><span className="hidden sm:inline">{savingLook ? "Saving…" : persistence.lookId ? "Update Look" : "Save to Looks"}</span>
             </button>
             <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-xs font-bold text-[#355f4e] disabled:opacity-45 sm:px-3.5"><span>✦</span><span className="hidden lg:inline">Analyze</span></button>
+            <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} title={!persistence.lookId ? "Save to Looks before requesting visual critique" : "Request a Gemini visual critique"} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#725d8a] px-3 text-xs font-bold text-white disabled:opacity-45 sm:px-3.5"><span>✦</span><span className="hidden lg:inline">{critiquing ? "Reviewing…" : "Visual critique"}</span></button>
             <button
               type="button"
               aria-label={exporting ? "Exporting outfit preview" : "Export outfit as WebP"}
@@ -447,6 +465,8 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
       </div>
 
       {analysis && <section aria-label="Outfit analysis" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#ded8cd] bg-white p-4 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8b8174]">Deterministic analysis</p><p className="mt-1 text-sm font-bold">{analysis.hardValid ? "Physically compatible" : "Creative look · compatibility warnings"} <span className="text-[#1f6b55]">{Math.round(analysis.scores.total * 100)}%</span></p></div><div className="flex gap-2">{analysis.tags.map((tag) => <span key={tag} className="rounded-full bg-[#f1ede6] px-2.5 py-1 text-[10px] font-semibold">{tag}</span>)}</div></div><p className="mt-2 text-xs text-[#675f55]">{analysis.explanation}</p>{analysis.issues.length > 0 && <ul className="mt-3 space-y-1 text-xs text-[#8d5145]">{analysis.issues.map((issue) => <li key={issue.code}>• {issue.message}</li>)}</ul>}<div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">{Object.entries(analysis.scores).filter(([key]) => key !== "total").map(([key, value]) => <div key={key} className="rounded-lg bg-[#f8f6f1] px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#91877a]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div></section>}
+      {critique && <section aria-label="Gemini visual critique" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#d9cce7] bg-[#faf7fd] p-4 sm:px-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#725d8a]">Gemini visual critique</p><p className="mt-1 text-sm font-bold">{critique.summary}</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(critique.visualScores).map(([key,value]) => <div key={key} className="rounded-lg bg-white px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#83738f]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div>{critique.strengths.length > 0 && <p className="mt-3 text-xs text-[#5d4c6d]">{critique.strengths.join(" · ")}</p>}{critique.issues.map((issue) => <p key={issue.code} className="mt-1 text-xs text-[#8d5145]">• {issue.message}</p>)}{critique.suggestions.map((suggestion) => <p key={suggestion.role} className="mt-1 text-xs text-[#5d4c6d]">Try improving the {suggestion.role}: {suggestion.reason}</p>)}</section>}
+      {critiqueWarning && !critique && <p className="mx-auto mb-3 max-w-[1600px] px-4 text-xs text-[#75684d]">{critiqueWarning}</p>}
       <WardrobeDock items={wardrobe} loading={wardrobeLoading} onAdd={(item) => addItem(item)} />
 
       {toast && <div role="status" className="fixed bottom-40 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</div>}

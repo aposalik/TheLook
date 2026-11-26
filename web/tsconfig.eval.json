@@ -39,6 +39,8 @@
     "lib/studio/persistence.test.ts",
     "lib/studio/analysis.ts",
     "lib/studio/analysis.test.ts",
+    "lib/studio/gemini-critic.ts",
+    "lib/studio/gemini-critic.test.ts",
     "data/*.json"
   ]
 }
