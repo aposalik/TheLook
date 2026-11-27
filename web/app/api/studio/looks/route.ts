@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { deleteFromStorage, signedUrl, uploadToStorage } from "@/lib/storage";
 import { requirePermanentStudioUser } from "@/lib/studio/server-auth";
+import { analyzeManualLook } from "@/lib/studio/analysis";
 import { parseOwnedStudioDocument } from "@/lib/studio/server-document";
+import { recordLearningEvent } from "@/lib/studio/server-learning";
 import { saveManualStudioLook, StudioPersistenceError } from "@/lib/studio/server-persistence";
 import { studioApiError } from "@/lib/studio/server-response";
 
@@ -71,6 +73,33 @@ export async function POST(request: NextRequest) {
     let image = "";
     if (previewPath) image = await signedUrl("look-previews", previewPath).catch(() => "");
 
+    const analysis = analyzeManualLook(savedDocument);
+    const orderedNodes = savedDocument.nodes.slice().sort((a, b) => a.zIndex - b.zIndex);
+    const isLayered = orderedNodes.some((node) => node.wearingRole === "mid" || node.wearingRole === "outer");
+    const itemIds = orderedNodes.map((node) => node.itemId);
+    const roles = orderedNodes.map((node) => {
+      if (node.wearingRole === "base") return isLayered ? "base" : "top";
+      if (node.wearingRole === "mid") return "overshirt";
+      if (node.wearingRole === "shoe") return "shoes";
+      return node.wearingRole;
+    });
+    await recordLearningEvent(supabase, user.id, {
+      id: body.lookId,
+      type: "manual_saved",
+      itemIds,
+      roles,
+      hardValid: analysis.hardValid,
+    });
+    if (!analysis.hardValid) {
+      await recordLearningEvent(supabase, user.id, {
+        id: savedDocument.id,
+        type: "warning_accepted",
+        itemIds,
+        roles,
+        hardValid: false,
+      });
+    }
+
     return NextResponse.json({
       document: savedDocument,
       look: {
@@ -82,6 +111,7 @@ export async function POST(request: NextRequest) {
         title: savedDocument.title,
       },
       previewUploaded,
+      learningRecorded: true,
     });
   } catch (error) {
     return studioApiError(error);

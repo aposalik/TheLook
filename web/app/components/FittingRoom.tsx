@@ -14,6 +14,7 @@ import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent, type OutfitFeedbackSignal } from "@/lib/outfit-feedback";
+import type { LearningEventType } from "@/lib/studio/learning";
 
 import AvatarUploadModal from "./AvatarUploadModal";
 
@@ -738,6 +739,27 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     return event?.signal ?? null;
   }
 
+  function recordLearningSignal(
+    type: LearningEventType,
+    itemIds: string[],
+    roles: string[],
+    hardValid: boolean,
+  ) {
+    if (!user || !itemIds.length || itemIds.length !== roles.length) return;
+    void fetch("/api/learning-events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        type,
+        itemIds,
+        roles,
+        hardValid,
+        createdAt: Date.now(),
+      }),
+    });
+  }
+
   function submitLookFeedback(signal: OutfitFeedbackSignal) {
     if (!currentLook || !user) return;
     const event: OutfitFeedbackEvent = {
@@ -754,6 +776,14 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(event),
     });
+    if (signal === "dislike") {
+      recordLearningSignal(
+        "not_my_style",
+        currentLook.items.map((item) => item.id),
+        currentLook.roles,
+        true,
+      );
+    }
     showToast(signal === "like" ? "Saved — recommendations will learn from this look" : "Noted — similar combinations will rank lower");
   }
 
@@ -1119,6 +1149,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     const items = lookItems();
     if (!image || !items.length) { showToast("Render a look first"); return; }
     const currentRenderPath = tryOnRenderPath;
+    const roles = currentLook?.items.length === items.length
+      ? currentLook.roles
+      : items.map((item) => item.slot);
     const look: SavedLook = {
       id: crypto.randomUUID(),
       image,
@@ -1127,6 +1160,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       stylistTitle: currentLook?.stylistTitle,
       cohesion: currentLook?.cohesion,
       items,
+      roles,
+      hardValid: true,
       createdAt: Date.now(),
     };
     persistLooks([look, ...savedLooks]);
@@ -1143,12 +1178,31 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
         cohesion: currentLook?.cohesion,
         reason: currentLook?.aiReason,
         items,
+        roles,
       }),
     }).catch(() => {});
   }
   function removeLook(id: string) {
     persistLooks(savedLooks.filter((l) => l.id !== id));
     fetch(`/api/looks/${id}`, { method: "DELETE" }).catch(() => {});
+  }
+  function wearSavedLook(look: SavedLook) {
+    if (!look.items.length) return;
+    setEquipped(look.items);
+    setActiveItem(look.items[0] ?? null);
+    setCurrentLook(null);
+    setTryOnResult(null);
+    setTryOnRenderPath(null);
+    setMockPreview(null);
+    setLookbookOpen(false);
+    if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(look.items.map(stripItemImages)));
+    recordLearningSignal(
+      "worn",
+      look.items.map((item) => item.id),
+      look.roles?.length === look.items.length ? look.roles : look.items.map((item) => item.slot),
+      look.hardValid ?? true,
+    );
+    showToast("Look equipped — recommendations will learn from it");
   }
   function openCurrentLook() {
     const image = tryOnResult ?? mockPreview?.garment;
@@ -1381,6 +1435,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
         looks={savedLooks}
         onClose={() => setLookbookOpen(false)}
         onOpen={(l) => { setLookbookOpen(false); setDetailLook({ image: l.image, items: l.items, label: "Saved Look" }); }}
+        onWear={wearSavedLook}
         onRemove={removeLook}
       />
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}

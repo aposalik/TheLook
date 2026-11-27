@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { dbInsertSavedLook } from "@/lib/db";
 import { signedUrl } from "@/lib/storage";
-import type { Item } from "@/lib/recommend";
+import { validateOutfitCandidate, type Item } from "@/lib/recommend";
+import { recordLearningEvent } from "@/lib/studio/server-learning";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function GET() {
 
     const { data: lookRows, error: looksError } = await supabase
       .from("saved_looks")
-      .select("id, render_path, preview_path, outfit_document_id, origin, formula, stylist_title, cohesion, created_at, saved_look_items(item_snapshot, position)")
+      .select("id, render_path, preview_path, outfit_document_id, origin, formula, stylist_title, cohesion, created_at, saved_look_items(item_snapshot, position, role)")
       .order("created_at", { ascending: false });
 
     if (looksError) throw new Error(looksError.message);
@@ -34,7 +35,7 @@ export async function GET() {
 
         // Auto-heal missing render_path if possible
         if (!renderPath && row.origin !== "manual" && completedJobs && completedJobs.length > 0) {
-          const rowItems = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number }> | null) ?? []);
+          const rowItems = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number; role: string }> | null) ?? []);
           const rowItemIds = new Set(rowItems.map((entry) => entry.item_snapshot.id));
           const matchingJob = completedJobs.find((job) => {
             const jobItemIds = ((job.selected_items as Array<{ id: string }> | null) ?? []).map((i) => i.id);
@@ -63,9 +64,19 @@ export async function GET() {
           }
         }
 
-        const items = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number }> | null) ?? [])
-          .sort((a, b) => a.position - b.position)
-          .map((entry) => entry.item_snapshot);
+        const savedItems = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number; role: string }> | null) ?? [])
+          .sort((a, b) => a.position - b.position);
+        const items = savedItems.map((entry) => entry.item_snapshot);
+        const storedRoles = savedItems.map((entry) => entry.role);
+        const manualLayered = row.origin === "manual" && storedRoles.some((role) => role === "mid" || role === "outer");
+        const roles = storedRoles.map((role) => {
+          if (row.origin !== "manual") return role;
+          if (role === "base") return manualLayered ? "base" : "top";
+          if (role === "mid") return "overshirt";
+          if (role === "shoe") return "shoes";
+          return role;
+        });
+        const hardValid = items.length > 0 && validateOutfitCandidate(row.formula as string, items, roles).valid;
 
         return {
           id: row.id as string,
@@ -78,6 +89,8 @@ export async function GET() {
           stylistTitle: row.stylist_title as string | null,
           cohesion: row.cohesion as number | null,
           items,
+          roles,
+          hardValid,
           createdAt: new Date(row.created_at as string).getTime(),
         };
       })
@@ -104,6 +117,7 @@ export async function POST(req: NextRequest) {
       cohesion?: number;
       reason?: string;
       items: Item[];
+      roles?: string[];
     };
 
     let renderPath = body.renderPath;
@@ -122,8 +136,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await dbInsertSavedLook(supabase, userId, { ...body, renderPath });
-    return NextResponse.json({ ok: true, renderPath });
+    const roles = Array.isArray(body.roles) && body.roles.length === body.items.length
+      ? body.roles
+      : body.items.map((item) => item.slot);
+    await dbInsertSavedLook(supabase, userId, { ...body, roles, renderPath });
+    await recordLearningEvent(supabase, userId, {
+      id: body.id,
+      type: "worn",
+      itemIds: body.items.map((item) => item.id),
+      roles,
+      hardValid: validateOutfitCandidate(body.formula, body.items, roles).valid,
+    });
+    return NextResponse.json({ ok: true, renderPath, learningRecorded: true });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }

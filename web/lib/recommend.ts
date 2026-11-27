@@ -4,6 +4,7 @@
 // acts strictly as a Stage 2 visual critic/reranker over those deterministic candidates.
 import catalogData from "../data/catalog.json";
 import { feedbackAdjustment, type OutfitFeedbackEvent } from "./outfit-feedback";
+import { personalizedAdjustment, type LearningEvent } from "./studio/learning";
 import type { StylistVerdict, SwapRole, VisualScores } from "./stylist-judge";
 
 const GARMENT_TYPES = [
@@ -150,6 +151,7 @@ export type Look = {
   visualScores?: VisualScores;
   stylistIssues?: string[];
   preferredSwapRole?: SwapRole;
+  learningAdjustment?: number;
 };
 
 const FIXED = catalogData as Item[];
@@ -978,11 +980,41 @@ export type RecommendOptions = {
   extraItems?: Item[];
   preferences?: StylePreferences;
   feedback?: OutfitFeedbackEvent[];
+  learningEvents?: LearningEvent[];
   candidateLimit?: number;
   catalogItems?: Item[];
   recentlyUsedItemIds?: string[];
   seed?: number;
 };
+
+/**
+ * Applies learned taste only after deterministic validation. Invalid candidates
+ * are never promoted or repaired by preference data.
+ */
+export function rerankValidCandidatesByLearning(
+  candidates: Look[],
+  events: LearningEvent[],
+  now = Date.now(),
+): Look[] {
+  return candidates
+    .filter((look) => validateOutfitCandidate(look.formula, look.items, look.roles).valid)
+    .map((look) => {
+      const adjustment = personalizedAdjustment(look.items.map((item) => item.id), look.roles, events, now);
+      if (!adjustment) return look;
+      const scoreBreakdown = {
+        ...look.scoreBreakdown,
+        preference: clamp01(look.scoreBreakdown.preference + adjustment),
+        total: clamp01(look.scoreBreakdown.total + adjustment),
+      };
+      return {
+        ...look,
+        score: scoreBreakdown.total,
+        scoreBreakdown,
+        learningAdjustment: adjustment,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+}
 
 export function recommend(
   anchors?: string | string[],
@@ -1006,7 +1038,10 @@ export function recommend(
   const accessoryAnchors = ids.filter((id) => accessoriesById.has(id));
   const coreAnchors = ids.filter((id) => !accessoriesById.has(id));
 
-  const built = buildPrunedRackCandidates(rack, coreAnchors, prefs, options.feedback ?? []);
+  const built = rerankValidCandidatesByLearning(
+    buildPrunedRackCandidates(rack, coreAnchors, prefs, options.feedback ?? []),
+    options.learningEvents ?? [],
+  );
   const anchorSet = new Set(ids);
   const signature = (look: Look) => look.items.filter((item) => !anchorSet.has(item.id)).map((item) => item.id).sort().join("|");
   const uniqueEligible = [...built]

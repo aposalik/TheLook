@@ -10,6 +10,8 @@ export type SavedLook = {
   outfitDocumentId?: string | null;
   origin?: "generated" | "manual" | "assistant";
   items: Item[];
+  roles?: string[];
+  hardValid?: boolean;
   createdAt: number;
   formula?: string;
   stylistTitle?: string | null;
@@ -18,10 +20,10 @@ export type SavedLook = {
 
 // Slide-over of saved outfits — review looks on other days; tap one for detail.
 export default function Lookbook({
-  open, looks, onClose, onOpen, onRemove,
+  open, looks, onClose, onOpen, onWear, onRemove,
 }: {
   open: boolean; looks: SavedLook[]; onClose: () => void;
-  onOpen: (l: SavedLook) => void; onRemove: (id: string) => void;
+  onOpen: (l: SavedLook) => void; onWear: (l: SavedLook) => void; onRemove: (id: string) => void;
 }) {
   return (
     <>
@@ -67,11 +69,18 @@ export default function Lookbook({
                 {l.origin === "manual" && l.outfitDocumentId && (
                   <Link
                     href={`/studio?document=${encodeURIComponent(l.outfitDocumentId)}`}
-                    className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"
+                    className="absolute bottom-10 left-1/2 -translate-x-1/2 rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"
                   >
                     Edit in Studio
                   </Link>
                 )}
+                <button
+                  type="button"
+                  onClick={() => onWear(l)}
+                  className="mt-1.5 w-full rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"
+                >
+                  Wear this look
+                </button>
               </div>
             ))}
           </div>

@@ -244,6 +244,7 @@ export async function dbInsertSavedLook(
     cohesion?: number;
     reason?: string;
     items: Item[];
+    roles?: string[];
   },
 ): Promise<void> {
   const { error: lookError } = await supabase.from("saved_looks").insert({
@@ -262,7 +263,7 @@ export async function dbInsertSavedLook(
     user_id: userId,
     catalog_item_id: item.source !== "user" ? item.id : null,
     wardrobe_item_id: item.source === "user" ? item.id : null,
-    role: item.slot,
+    role: look.roles?.[i] ?? item.slot,
     position: i,
     item_snapshot: { ...item, image: undefined } as Record<string, unknown>,
   }));

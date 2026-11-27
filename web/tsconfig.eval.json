@@ -41,6 +41,8 @@
     "lib/studio/analysis.test.ts",
     "lib/studio/gemini-critic.ts",
     "lib/studio/gemini-critic.test.ts",
+    "lib/studio/learning.ts",
+    "lib/studio/learning.test.ts",
     "data/*.json"
   ]
 }

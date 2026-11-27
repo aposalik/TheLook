@@ -1,6 +1,6 @@
 begin;
 
-select plan(18);
+select plan(22);
 
 -- Create two local test identities. The test runs as postgres, then switches to
 -- the authenticated role and supplies each identity's JWT subject.
@@ -120,6 +120,31 @@ select results_eq(
   $$values ('manual'::text, '20000000-0000-0000-0000-000000000001'::uuid)$$,
   'Manual Looks remain linked to their editable document'
 );
+select lives_ok(
+  $$insert into public.outfit_learning_events (
+      id, user_id, event_type, item_ids, roles, hard_valid
+    ) values (
+      '50000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000001',
+      'manual_saved', array['catalog-shirt'], array['base'], true
+    )$$,
+  'User A can append an owned learning event'
+);
+select results_eq(
+  $$select event_type from public.outfit_learning_events order by created_at$$,
+  $$values ('manual_saved'::text)$$,
+  'User A can read only User A learning events'
+);
+select throws_ok(
+  $$insert into public.outfit_learning_events (
+      user_id, event_type, item_ids, roles, hard_valid
+    ) values (
+      '00000000-0000-0000-0000-000000000002',
+      'worn', array['catalog-shirt'], array['base'], true
+    )$$,
+  '42501', null,
+  'User A cannot append a learning event for User B'
+);
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', true);
 select results_eq(
@@ -130,6 +155,10 @@ select results_eq(
 select is_empty(
   $$select 1 from public.wardrobe_items where user_id = '00000000-0000-0000-0000-000000000001'$$,
   'User B cannot read User A wardrobe rows'
+);
+select is_empty(
+  $$select 1 from public.outfit_learning_events$$,
+  'User B cannot read User A learning events'
 );
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
