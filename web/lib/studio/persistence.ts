@@ -12,6 +12,8 @@ export type StudioDocumentRpcParams = {
   p_schema_version: number;
   p_aspect_ratio: string;
   p_background: OutfitStudioDocument["background"];
+  p_template_id: OutfitStudioDocument["templateId"];
+  p_planning: OutfitStudioDocument["planning"];
   p_expected_revision: number;
   p_status: StudioDocumentStatus;
   p_nodes: StudioDocumentNode[];
@@ -34,6 +36,8 @@ export type StudioDocumentRow = {
   schema_version: number;
   aspect_ratio: string;
   background: unknown;
+  template_id?: string | null;
+  planning?: unknown;
   revision: number;
   status: string;
   created_at: string;
@@ -52,6 +56,8 @@ export function documentToRpcParams(
     p_schema_version: safe.schemaVersion,
     p_aspect_ratio: safe.aspectRatio,
     p_background: safe.background,
+    p_template_id: safe.templateId,
+    p_planning: safe.planning,
     p_expected_revision: safe.revision,
     p_status: status,
     p_nodes: safe.nodes,
@@ -100,6 +106,8 @@ export function rowsToStudioDocument(row: StudioDocumentRow): OutfitStudioDocume
     title: row.title,
     aspectRatio: row.aspect_ratio,
     background: row.background,
+    templateId: row.template_id ?? "blank",
+    planning: row.planning ?? { occasion: "", date: null, notes: "" },
     nodes,
     revision: row.revision,
     status: row.status,

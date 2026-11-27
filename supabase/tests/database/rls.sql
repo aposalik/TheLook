@@ -1,6 +1,6 @@
 begin;
 
-select plan(22);
+select plan(23);
 
 -- Create two local test identities. The test runs as postgres, then switches to
 -- the authenticated role and supplies each identity's JWT subject.
@@ -37,7 +37,7 @@ insert into public.outfit_documents (
 values (
   '20000000-0000-0000-0000-000000000002',
   '00000000-0000-0000-0000-000000000002',
-  'User B private outfit', 1, '4:5', '{"type":"solid","value":"#ffffff"}'::jsonb, 1, 'draft'
+  'User B private outfit', 2, '4:5', '{"type":"solid","value":"#ffffff"}'::jsonb, 1, 'draft'
 )
 on conflict (id) do nothing;
 
@@ -64,7 +64,8 @@ select throws_ok(
 select is(
   public.save_outfit_document(
     '20000000-0000-0000-0000-000000000001',
-    'User A studio outfit', 1, '4:5', '{"type":"solid","value":"#f4f0e8"}'::jsonb,
+    'User A studio outfit', 2, '4:5', '{"type":"solid","value":"#f4f0e8"}'::jsonb,
+    'flat-lay', '{"occasion":"Conference","date":"2026-12-03","notes":"Pack shoes"}'::jsonb,
     0, 'draft',
     '[{"id":"30000000-0000-0000-0000-000000000001","itemId":"catalog-shirt","itemSource":"catalog","itemSnapshot":{"id":"catalog-shirt","slot":"top","title":"Catalog shirt","color":"#557799","palette":"cool"},"x":0.3,"y":0.1,"width":0.4,"height":0.36,"rotation":0,"zIndex":0,"opacity":1,"flipX":false,"locked":false,"wearingRole":"base"}]'::jsonb
   ),
@@ -75,6 +76,11 @@ select results_eq(
   $$select title from public.outfit_documents order by title$$,
   $$values ('User A studio outfit'::text)$$,
   'User A can see only User A outfit documents'
+);
+select results_eq(
+  $$select template_id, planning->>'occasion' from public.outfit_documents where id = '20000000-0000-0000-0000-000000000001'$$,
+  $$values ('flat-lay'::text, 'Conference'::text)$$,
+  'Template choice and local planning metadata persist on the private document'
 );
 select is_empty(
   $$select 1 from public.outfit_documents where user_id = '00000000-0000-0000-0000-000000000002'$$,
@@ -88,7 +94,8 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.save_outfit_document(
-    '20000000-0000-0000-0000-000000000001', 'stale', 1, '4:5', '{"type":"solid","value":"#fff"}'::jsonb,
+    '20000000-0000-0000-0000-000000000001', 'stale', 2, '4:5', '{"type":"solid","value":"#fff"}'::jsonb,
+    'blank', '{"occasion":"","date":null,"notes":""}'::jsonb,
     0, 'draft', '[]'::jsonb
   )$$,
   'P0001', 'revision_conflict',
@@ -96,7 +103,8 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.save_outfit_document(
-    '20000000-0000-0000-0000-000000000001', 'forbidden wardrobe', 1, '4:5', '{"type":"solid","value":"#fff"}'::jsonb,
+    '20000000-0000-0000-0000-000000000001', 'forbidden wardrobe', 2, '4:5', '{"type":"solid","value":"#fff"}'::jsonb,
+    'blank', '{"occasion":"","date":null,"notes":""}'::jsonb,
     1, 'draft',
     '[{"id":"30000000-0000-0000-0000-000000000002","itemId":"10000000-0000-0000-0000-000000000002","itemSource":"user","itemSnapshot":{"id":"10000000-0000-0000-0000-000000000002","slot":"top","title":"Other shirt","color":"#000000","palette":"neutral"},"x":0.3,"y":0.1,"width":0.4,"height":0.36,"rotation":0,"zIndex":0,"opacity":1,"flipX":false,"locked":false,"wearingRole":"base"}]'::jsonb
   )$$,
@@ -107,7 +115,8 @@ select is(
   public.save_manual_look(
     '40000000-0000-0000-0000-000000000001',
     '20000000-0000-0000-0000-000000000001',
-    'User A saved studio look', 1, '4:5', '{"type":"solid","value":"#f4f0e8"}'::jsonb,
+    'User A saved studio look', 2, '4:5', '{"type":"solid","value":"#f4f0e8"}'::jsonb,
+    'flat-lay', '{"occasion":"Conference","date":"2026-12-03","notes":"Pack shoes"}'::jsonb,
     1,
     '[{"id":"30000000-0000-0000-0000-000000000001","itemId":"catalog-shirt","itemSource":"catalog","itemSnapshot":{"id":"catalog-shirt","slot":"top","title":"Catalog shirt","color":"#557799","palette":"cool"},"x":0.3,"y":0.1,"width":0.4,"height":0.36,"rotation":0,"zIndex":0,"opacity":1,"flipX":false,"locked":false,"wearingRole":"base"}]'::jsonb,
     null

@@ -3,11 +3,14 @@
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { NodeTransform, StudioNode } from "@/lib/studio/editor";
+import type { OutfitStudioDocument } from "@/lib/studio/document";
 
 const ARTBOARD_MIME = "application/x-thelook-wardrobe-item";
 
 type Props = {
   nodes: StudioNode[];
+  aspectRatio: OutfitStudioDocument["aspectRatio"];
+  background: OutfitStudioDocument["background"];
   selectedNodeId: string | null;
   onSelect: (id: string | null) => void;
   onTransform: (id: string, transform: Partial<NodeTransform>) => void;
@@ -149,12 +152,17 @@ function GarmentNode({
   );
 }
 
-export default function StudioArtboard({ nodes, selectedNodeId, onSelect, onTransform, onDropItem }: Props) {
+export default function StudioArtboard({ nodes, aspectRatio, background, selectedNodeId, onSelect, onTransform, onDropItem }: Props) {
+  const backgroundStyle = background.type === "transparent"
+    ? "transparent"
+    : background.value;
+
   return (
     <div className="relative flex min-h-0 min-w-0 w-full flex-1 items-center justify-center overflow-hidden rounded-[28px] border border-[#ded8cd] bg-[#e9e4da] p-3 sm:p-5">
       <div
         data-studio-artboard
-        className="relative aspect-[4/5] w-full max-w-full overflow-hidden rounded-[22px] bg-[#f4f0e8] shadow-[0_25px_80px_rgba(45,38,28,0.18)] ring-1 ring-black/5 before:pointer-events-none before:absolute before:inset-0 before:bg-[radial-gradient(circle_at_50%_15%,rgba(255,255,255,.8),transparent_35%)] sm:max-w-[520px] lg:h-full lg:max-h-[calc(100vh-15rem)] lg:w-auto lg:max-w-full"
+        className="relative w-full max-w-full overflow-hidden rounded-[22px] shadow-[0_25px_80px_rgba(45,38,28,0.18)] ring-1 ring-black/5 before:pointer-events-none before:absolute before:inset-0 before:bg-[radial-gradient(circle_at_50%_15%,rgba(255,255,255,.8),transparent_35%)] sm:max-w-[520px] lg:h-full lg:max-h-[calc(100vh-15rem)] lg:w-auto lg:max-w-full"
+        style={{ aspectRatio: aspectRatio.replace(":", " / "), background: backgroundStyle }}
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) onSelect(null);
         }}

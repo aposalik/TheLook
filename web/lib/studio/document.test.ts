@@ -44,10 +44,12 @@ test("creates a versioned local-first studio document", () => {
     now: NOW,
   });
 
-  assert.equal(document.schemaVersion, 1);
+  assert.equal(document.schemaVersion, 2);
   assert.equal(document.revision, 0);
   assert.equal(document.status, "draft");
   assert.equal(document.aspectRatio, "4:5");
+  assert.equal(document.templateId, "blank");
+  assert.deepEqual(document.planning, { occasion: "", date: null, notes: "" });
   assert.deepEqual(document.nodes, []);
   assert.equal(validateStudioDocument(document).ok, true);
 });
@@ -113,7 +115,7 @@ test("duplicates documents with fresh document and node identities", () => {
   assert.notEqual(copy.nodes[0]!.id, original.nodes[0]!.id);
 });
 
-test("parses a valid document and rejects unsupported or unsafe payloads", () => {
+test("parses current and legacy documents and rejects unsupported or unsafe payloads", () => {
   const document = createStudioDocument({
     id: "20000000-0000-0000-0000-000000000001",
     ownerId: "00000000-0000-0000-0000-000000000001",
@@ -121,9 +123,32 @@ test("parses a valid document and rejects unsupported or unsafe payloads", () =>
   });
   assert.equal(parseStudioDocument(JSON.parse(serializeStudioDocument(document))).id, document.id);
 
-  assert.throws(() => parseStudioDocument({ ...document, schemaVersion: 2 }), /schema version/i);
+  const legacy = { ...document, schemaVersion: 1 } as Record<string, unknown>;
+  delete legacy.templateId;
+  delete legacy.planning;
+  const migrated = parseStudioDocument(legacy);
+  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.templateId, "blank");
+  assert.deepEqual(migrated.planning, { occasion: "", date: null, notes: "" });
+
+  assert.throws(() => parseStudioDocument({ ...document, schemaVersion: 99 }), /schema version/i);
   assert.throws(() => parseStudioDocument({ ...document, revision: -1 }), /revision/i);
   assert.throws(() => parseStudioDocument({ ...document, nodes: Array.from({ length: 13 }, (_, index) => ({ id: String(index) })) }), /12 nodes/i);
+});
+
+test("validates bounded local planning metadata", () => {
+  const document = createStudioDocument({
+    id: "20000000-0000-0000-0000-000000000001",
+    ownerId: "00000000-0000-0000-0000-000000000001",
+    now: NOW,
+  });
+
+  assert.equal(validateStudioDocument({
+    ...document,
+    planning: { occasion: "Conference", date: "2026-12-03", notes: "Pack the navy shoes." },
+  }).ok, true);
+  assert.match(validateStudioDocument({ ...document, planning: { ...document.planning, date: "2026-02-30" } }).errors.join(" "), /valid local date/i);
+  assert.match(validateStudioDocument({ ...document, planning: { ...document.planning, notes: "x".repeat(1001) } }).errors.join(" "), /1000/i);
 });
 
 test("rejects duplicate node IDs and transforms outside editor bounds", () => {

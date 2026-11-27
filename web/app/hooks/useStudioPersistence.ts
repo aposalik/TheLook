@@ -9,6 +9,7 @@ import {
   editorStateToDocument,
   parseStudioDocument,
   type OutfitStudioDocument,
+  type StudioPlanningMetadata,
 } from "@/lib/studio/document";
 import {
   deleteStudioDraft,
@@ -16,6 +17,7 @@ import {
   saveStudioDraft,
 } from "@/lib/studio/drafts";
 import { createEditorState, type StudioEditorState } from "@/lib/studio/editor";
+import { applyStudioTemplate, getStudioTemplate, type StudioTemplate } from "@/lib/studio/templates";
 
 type StudioSyncState = "loading" | "local" | "unsaved" | "saving" | "saved" | "offline" | "conflict" | "error";
 
@@ -39,6 +41,8 @@ function contentKey(document: OutfitStudioDocument): string {
     title: document.title,
     aspectRatio: document.aspectRatio,
     background: document.background,
+    templateId: document.templateId,
+    planning: document.planning,
     status: document.status,
     nodes: document.nodes,
   });
@@ -270,6 +274,31 @@ export function useStudioPersistence({
     });
   }, []);
 
+  const updatePlanning = useCallback((patch: Partial<StudioPlanningMetadata>) => {
+    setDocument((current) => {
+      if (!current) return current;
+      const next = { ...current, planning: { ...current.planning, ...patch } };
+      documentRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const applyTemplate = useCallback((templateId: StudioTemplate["id"]) => {
+    const template = getStudioTemplate(templateId);
+    setEditor((current) => applyStudioTemplate(current, templateId));
+    setDocument((current) => {
+      if (!current) return current;
+      const next = {
+        ...current,
+        templateId: template.id,
+        aspectRatio: template.aspectRatio,
+        background: template.background,
+      };
+      documentRef.current = next;
+      return next;
+    });
+  }, [setEditor]);
+
   const openDocument = useCallback((id: string) => {
     const selected = documents.find((entry) => entry.id === id);
     if (!selected) return;
@@ -401,6 +430,8 @@ export function useStudioPersistence({
     syncState,
     message,
     renameDocument,
+    updatePlanning,
+    applyTemplate,
     openDocument,
     newDocument,
     duplicateCurrent,

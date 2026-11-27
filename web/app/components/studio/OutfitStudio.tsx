@@ -26,6 +26,7 @@ import { exportStudioPreview } from "@/lib/studio/export-preview";
 import { analyzeManualLook, type ManualLookAnalysis } from "@/lib/studio/analysis";
 import type { ManualGeminiCritique } from "@/lib/studio/gemini-critic";
 import StudioArtboard from "./StudioArtboard";
+import { StudioPlanningPanel, StudioTemplateChooser } from "./StudioExpansionPanels";
 import WardrobeDock from "./WardrobeDock";
 
 const WARDROBE_KEY = "thelook_wardrobe";
@@ -117,6 +118,8 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
   const [critique, setCritique] = useState<ManualGeminiCritique | null>(null);
   const [critiqueWarning, setCritiqueWarning] = useState<string | null>(null);
   const [critiquing, setCritiquing] = useState(false);
+  const [templateChooserOpen, setTemplateChooserOpen] = useState(false);
+  const [planningOpen, setPlanningOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -299,7 +302,7 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <div className="hidden text-right md:block">
-              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#9a9185]">Phase 2 · {persistence.syncState}</p>
+              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#9a9185]">Phase 7 · {persistence.syncState}</p>
               <p className="max-w-52 truncate text-[11px] font-semibold">{persistence.message}</p>
             </div>
             <button
@@ -348,6 +351,8 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
           />
           <button type="button" onClick={persistence.newDocument} disabled={!persistence.ready} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">New</button>
           <button type="button" onClick={persistence.duplicateCurrent} disabled={!persistence.document} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Duplicate</button>
+          <button type="button" onClick={() => setTemplateChooserOpen(true)} disabled={!persistence.document} className="h-9 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Templates</button>
+          <button type="button" aria-expanded={planningOpen} onClick={() => setPlanningOpen((open) => !open)} disabled={!persistence.document} className="h-9 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Plan</button>
           <button
             type="button"
             onClick={() => void persistence.syncNow().then(() => showToast(isVerifiedAccount ? "Draft synced." : "Draft saved on this device.")).catch((error) => showToast(error instanceof Error ? error.message : "Draft save failed."))}
@@ -375,6 +380,15 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
           )}
         </div>
       </div>
+
+      {persistence.document && (
+        <StudioPlanningPanel
+          planning={persistence.document.planning}
+          open={planningOpen}
+          onChange={persistence.updatePlanning}
+          onClose={() => setPlanningOpen(false)}
+        />
+      )}
 
       <div className="overflow-x-auto border-b border-[#ded8cd] bg-[#f7f4ef] px-3 py-2 sm:px-5">
         <div className="mx-auto flex w-max min-w-full max-w-[1600px] items-center justify-between gap-3">
@@ -419,6 +433,8 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
 
         <StudioArtboard
           nodes={editor.present.nodes}
+          aspectRatio={persistence.document?.aspectRatio ?? "4:5"}
+          background={persistence.document?.background ?? { type: "solid", value: "#f4f0e8" }}
           selectedNodeId={editor.present.selectedNodeId}
           onSelect={(id) => setEditor((current) => selectNode(current, id))}
           onTransform={(id, transform) => setEditor((current) => transformNode(current, id, transform))}
@@ -468,6 +484,16 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
       {critique && <section aria-label="Gemini visual critique" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#d9cce7] bg-[#faf7fd] p-4 sm:px-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#725d8a]">Gemini visual critique</p><p className="mt-1 text-sm font-bold">{critique.summary}</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(critique.visualScores).map(([key,value]) => <div key={key} className="rounded-lg bg-white px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#83738f]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div>{critique.strengths.length > 0 && <p className="mt-3 text-xs text-[#5d4c6d]">{critique.strengths.join(" · ")}</p>}{critique.issues.map((issue) => <p key={issue.code} className="mt-1 text-xs text-[#8d5145]">• {issue.message}</p>)}{critique.suggestions.map((suggestion) => <p key={suggestion.role} className="mt-1 text-xs text-[#5d4c6d]">Try improving the {suggestion.role}: {suggestion.reason}</p>)}</section>}
       {critiqueWarning && !critique && <p className="mx-auto mb-3 max-w-[1600px] px-4 text-xs text-[#75684d]">{critiqueWarning}</p>}
       <WardrobeDock items={wardrobe} loading={wardrobeLoading} onAdd={(item) => addItem(item)} />
+
+      <StudioTemplateChooser
+        activeTemplateId={persistence.document?.templateId ?? "blank"}
+        open={templateChooserOpen}
+        onApply={(templateId) => {
+          persistence.applyTemplate(templateId);
+          showToast("Layout template applied.");
+        }}
+        onClose={() => setTemplateChooserOpen(false)}
+      />
 
       {toast && <div role="status" className="fixed bottom-40 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</div>}
     </main>
