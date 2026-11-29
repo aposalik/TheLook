@@ -28,6 +28,9 @@ type Props = {
   onAdd: (category: AddModeKey) => void;
   onRemoveUserItem: (id: string) => void;
   onUpdateUserItemSlots?: (id: string, slots: string[]) => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => Promise<void>;
 };
 
 function effectiveSlots(item: Item): string[] {
@@ -86,6 +89,9 @@ export default function WardrobeCatalog({
   onAdd,
   onRemoveUserItem,
   onUpdateUserItemSlots,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: Props) {
   void _activeId;
   const [manageOpen, setManageOpen] = useState(false);
@@ -103,8 +109,7 @@ export default function WardrobeCatalog({
     localStorage.setItem(DEMO_HIDDEN_KEY, next ? "1" : "0");
   }
 
-  const visibleCatalog = demoHidden ? [] : catalog;
-  const merged = useMemo(() => [...visibleCatalog, ...userItems], [visibleCatalog, userItems]);
+  const merged = useMemo(() => [...(demoHidden ? [] : catalog), ...userItems], [catalog, demoHidden, userItems]);
   const rows: Row[] = useMemo(() => {
     const p = partition(merged);
     return [
@@ -153,6 +158,18 @@ export default function WardrobeCatalog({
             />
           ))}
         </div>
+        {hasMore && onLoadMore && (
+          <div className="mt-7 flex justify-center border-t border-[#E8E3DB] pt-5">
+            <button
+              type="button"
+              onClick={() => void onLoadMore()}
+              disabled={loadingMore}
+              className="rounded-full border border-[#CFC5B7] bg-[#F7F5F0] px-5 py-2 text-xs font-semibold text-[#5F574D] transition hover:border-[#8F7B60] disabled:opacity-60"
+            >
+              {loadingMore ? "Loading more pieces…" : "Load more wardrobe pieces"}
+            </button>
+          </div>
+        )}
       </section>
 
       {manageOpen && (

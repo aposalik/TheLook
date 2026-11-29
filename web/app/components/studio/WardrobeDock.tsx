@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- wardrobe thumbnails include runtime-signed private URLs */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "@/lib/recommend";
 import { ARTBOARD_MIME } from "./StudioArtboard";
 
@@ -21,22 +21,56 @@ function belongsTo(item: Item, filter: Filter): boolean {
 export default function WardrobeDock({
   items,
   loading,
+  loadingMore,
+  hasMore,
+  onLoadMore,
   onAdd,
 }: {
   items: Item[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
+  onLoadMore: () => Promise<void>;
   onAdd: (item: Item) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [query, setQuery] = useState("");
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLButtonElement>(null);
   const visible = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return items.filter((item) => belongsTo(item, filter) && (!normalized || item.title.toLowerCase().includes(normalized)));
   }, [filter, items, query]);
 
+  useEffect(() => {
+    const root = scrollerRef.current;
+    const target = loadMoreRef.current;
+    if (!root || !target || !hasMore || loadingMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void onLoadMore();
+      },
+      { root, rootMargin: "0px 240px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, onLoadMore, visible.length]);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || scroller.scrollWidth <= scroller.clientWidth) return;
+      event.preventDefault();
+      scroller.scrollLeft += event.deltaY;
+    };
+    scroller.addEventListener("wheel", handleWheel, { passive: false });
+    return () => scroller.removeEventListener("wheel", handleWheel);
+  }, []);
+
   return (
-    <section className="border-t border-[#ded8cd] bg-[#f8f6f1] px-3 py-3 sm:px-5" aria-label="Wardrobe picker">
-      <div className="mx-auto max-w-[1600px]">
+    <section className="min-w-0 border-t border-[#ded8cd] bg-[#f8f6f1] px-3 py-3 sm:px-5" aria-label="Wardrobe picker">
+      <div className="mx-auto min-w-0 max-w-[1600px]">
         <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
             <span className="mr-1 shrink-0 text-[10px] font-bold uppercase tracking-[0.2em] text-[#7e7569]">Wardrobe</span>
@@ -63,7 +97,12 @@ export default function WardrobeDock({
           </label>
         </div>
 
-        <div className="flex min-h-[112px] gap-2.5 overflow-x-auto pb-1">
+        <div
+          ref={scrollerRef}
+          className="wardrobe-dock-scroll flex min-h-[120px] w-full flex-nowrap gap-2.5 overflow-x-scroll overflow-y-hidden pb-3 pr-2 [overscroll-behavior-x:contain] [touch-action:pan-x]"
+          aria-label="Scrollable wardrobe items"
+          tabIndex={0}
+        >
           {loading && Array.from({ length: 7 }).map((_, index) => (
             <div key={index} className="h-[108px] w-[92px] shrink-0 animate-pulse rounded-2xl border border-[#e4dfd6] bg-white" />
           ))}
@@ -91,6 +130,17 @@ export default function WardrobeDock({
             <div className="grid min-h-[108px] min-w-full place-items-center rounded-2xl border border-dashed border-[#d7d0c5] bg-white/60 text-xs text-[#8c8378]">
               No matching wardrobe pieces.
             </div>
+          )}
+          {hasMore && (
+            <button
+              ref={loadMoreRef}
+              type="button"
+              onClick={() => void onLoadMore()}
+              disabled={loadingMore}
+              className="grid h-[108px] w-[92px] shrink-0 place-items-center rounded-2xl border border-dashed border-[#bca98b] bg-[#f2ece2] px-2 text-center text-[10px] font-bold text-[#6f5c42] transition hover:border-[#8d7350] disabled:opacity-60"
+            >
+              {loadingMore ? "Loading…" : "Load more →"}
+            </button>
           )}
         </div>
       </div>

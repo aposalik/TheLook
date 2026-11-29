@@ -58,6 +58,23 @@ export async function signedUrl(
   });
 }
 
+/** Generate signed URLs in one Storage request. Missing objects are omitted. */
+export async function signedUrls(
+  bucket: "avatars" | "wardrobe" | "renders" | "look-previews",
+  paths: string[],
+  expiresIn = 3600,
+): Promise<Map<string, string>> {
+  if (paths.length === 0) return new Map();
+  return withStorageRetry(async () => {
+    const supabase = serviceClient();
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrls(paths, expiresIn);
+    if (error || !data) throw new Error(`Could not batch-sign URLs (${bucket}): ${error?.message}`);
+    return new Map(
+      data.flatMap((entry) => entry.path && entry.signedUrl ? [[entry.path, entry.signedUrl] as const] : []),
+    );
+  });
+}
+
 /** Delete an object from a private bucket. Silently ignores not-found. */
 export async function deleteFromStorage(
   bucket: "avatars" | "wardrobe" | "renders" | "look-previews",

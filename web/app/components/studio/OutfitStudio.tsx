@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/app/components/auth/AuthProvider";
 import { useStudioPersistence } from "@/app/hooks/useStudioPersistence";
+import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
 import type { Item } from "@/lib/recommend";
-import { createClient } from "@/lib/supabase/client";
 import {
   MAX_STUDIO_NODES,
   addGarment,
@@ -29,17 +29,6 @@ import StudioArtboard from "./StudioArtboard";
 import { StudioPlanningPanel, StudioTemplateChooser } from "./StudioExpansionPanels";
 import WardrobeDock from "./WardrobeDock";
 
-const WARDROBE_KEY = "thelook_wardrobe";
-
-function userStorageKey(userId: string): string {
-  return `${WARDROBE_KEY}:${userId}`;
-}
-
-function defaultSlot(category: string, layer: string | null): string {
-  if (category === "bottom" || category === "shoe" || category === "accessory" || category === "dress") return category;
-  return layer === "outer" ? "outerwear" : "top";
-}
-
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -47,29 +36,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error("Could not encode the outfit preview."));
     reader.readAsDataURL(blob);
   });
-}
-
-function rowToItem(row: Record<string, unknown>, image: string): Item {
-  const category = typeof row.category === "string" ? row.category : "upper";
-  const layer = typeof row.layer === "string" ? row.layer : null;
-  const styles = Array.isArray(row.styles) ? row.styles.filter((value): value is string => typeof value === "string") : [];
-  const storedSlots = styles.filter((style) => style.startsWith("slot:")).map((style) => style.slice(5));
-  const slot = storedSlots[0] ?? defaultSlot(category, layer);
-  return {
-    id: String(row.id),
-    slot,
-    slots: storedSlots.length ? storedSlots : [slot],
-    title: typeof row.title === "string" ? row.title : "Wardrobe item",
-    color: typeof row.dominant_color === "string" ? row.dominant_color : "#8A8480",
-    palette: typeof row.palette === "string" ? row.palette : "neutral",
-    image,
-    category,
-    layer,
-    source: "user",
-    styles: styles.filter((style) => !style.startsWith("slot:")),
-    seasons: Array.isArray(row.seasons) ? row.seasons.filter((value): value is string => typeof value === "string") : [],
-    description: typeof row.description === "string" ? row.description : undefined,
-  };
 }
 
 function Icon({ name }: { name: "undo" | "redo" | "back" | "forward" | "trash" | "lock" | "export" | "clear" }) {
@@ -110,8 +76,9 @@ function ToolButton({ label, icon, disabled, active, onClick }: {
 export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
-  const [userItems, setUserItems] = useState<Item[]>([]);
-  const [wardrobeLoading, setWardrobeLoading] = useState(true);
+  const wardrobeFeed = useWardrobeFeed(user?.id);
+  const userItems = wardrobeFeed.items;
+  const wardrobeLoading = wardrobeFeed.loading;
   const [exporting, setExporting] = useState(false);
   const [savingLook, setSavingLook] = useState(false);
   const [analysis, setAnalysis] = useState<ManualLookAnalysis | null>(null);
@@ -126,45 +93,6 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
     setToast(message);
     window.setTimeout(() => setToast(null), 2600);
   }, []);
-
-  useEffect(() => {
-    let active = true;
-    async function loadWardrobe() {
-      if (!user) {
-        if (active) setWardrobeLoading(false);
-        return;
-      }
-      let cached: Item[] = [];
-      try {
-        cached = JSON.parse(window.localStorage.getItem(userStorageKey(user.id)) ?? "[]") as Item[];
-        if (active) setUserItems(cached.filter((item) => Boolean(item.image)));
-      } catch {
-        cached = [];
-      }
-
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase.from("wardrobe_items").select("*").order("created_at", { ascending: false });
-        if (error) throw error;
-        const loaded = await Promise.all((data ?? []).map(async (row: Record<string, unknown>) => {
-          const response = await fetch(`/api/wardrobe/${row.id}/url`);
-          if (!response.ok) throw new Error(`Could not load ${row.id}`);
-          const body = await response.json() as { signedUrl?: string };
-          return rowToItem(row, body.signedUrl ?? "");
-        }));
-        const usable = loaded.filter((item) => Boolean(item.image));
-        const loadedIds = new Set(usable.map((item) => item.id));
-        const merged = [...usable, ...cached.filter((item) => item.image && !loadedIds.has(item.id))];
-        if (active) setUserItems(merged);
-      } catch {
-        if (active) setUserItems(cached.filter((item) => Boolean(item.image)));
-      } finally {
-        if (active) setWardrobeLoading(false);
-      }
-    }
-    void loadWardrobe();
-    return () => { active = false; };
-  }, [user]);
 
   const wardrobe = useMemo(() => {
     const userIds = new Set(userItems.map((item) => item.id));
@@ -483,7 +411,14 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
       {analysis && <section aria-label="Outfit analysis" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#ded8cd] bg-white p-4 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8b8174]">Deterministic analysis</p><p className="mt-1 text-sm font-bold">{analysis.hardValid ? "Physically compatible" : "Creative look · compatibility warnings"} <span className="text-[#1f6b55]">{Math.round(analysis.scores.total * 100)}%</span></p></div><div className="flex gap-2">{analysis.tags.map((tag) => <span key={tag} className="rounded-full bg-[#f1ede6] px-2.5 py-1 text-[10px] font-semibold">{tag}</span>)}</div></div><p className="mt-2 text-xs text-[#675f55]">{analysis.explanation}</p>{analysis.issues.length > 0 && <ul className="mt-3 space-y-1 text-xs text-[#8d5145]">{analysis.issues.map((issue) => <li key={issue.code}>• {issue.message}</li>)}</ul>}<div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">{Object.entries(analysis.scores).filter(([key]) => key !== "total").map(([key, value]) => <div key={key} className="rounded-lg bg-[#f8f6f1] px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#91877a]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div></section>}
       {critique && <section aria-label="Gemini visual critique" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#d9cce7] bg-[#faf7fd] p-4 sm:px-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#725d8a]">Gemini visual critique</p><p className="mt-1 text-sm font-bold">{critique.summary}</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(critique.visualScores).map(([key,value]) => <div key={key} className="rounded-lg bg-white px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#83738f]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div>{critique.strengths.length > 0 && <p className="mt-3 text-xs text-[#5d4c6d]">{critique.strengths.join(" · ")}</p>}{critique.issues.map((issue) => <p key={issue.code} className="mt-1 text-xs text-[#8d5145]">• {issue.message}</p>)}{critique.suggestions.map((suggestion) => <p key={suggestion.role} className="mt-1 text-xs text-[#5d4c6d]">Try improving the {suggestion.role}: {suggestion.reason}</p>)}</section>}
       {critiqueWarning && !critique && <p className="mx-auto mb-3 max-w-[1600px] px-4 text-xs text-[#75684d]">{critiqueWarning}</p>}
-      <WardrobeDock items={wardrobe} loading={wardrobeLoading} onAdd={(item) => addItem(item)} />
+      <WardrobeDock
+        items={wardrobe}
+        loading={wardrobeLoading}
+        loadingMore={wardrobeFeed.loadingMore}
+        hasMore={wardrobeFeed.hasMore}
+        onLoadMore={wardrobeFeed.loadMore}
+        onAdd={(item) => addItem(item)}
+      />
 
       <StudioTemplateChooser
         activeTemplateId={persistence.document?.templateId ?? "blank"}
