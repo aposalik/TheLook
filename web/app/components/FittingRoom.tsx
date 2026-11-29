@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TopBar from "./TopBar";
 import AvatarStage from "./AvatarStage";
 import WearingPanel from "./WearingPanel";
@@ -12,6 +12,7 @@ import LookDetail, { type DetailLook } from "./LookDetail";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useAvatarFeed } from "../hooks/useAvatarFeed";
 import { peekWardrobeFeed, useWardrobeFeed } from "../hooks/useWardrobeFeed";
+import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import { createClient } from "@/lib/supabase/client";
@@ -27,7 +28,7 @@ import {
   type WeatherContext,
 } from "@/lib/recommend";
 import type { AvatarFeedItem } from "@/lib/avatar-feed";
-const LOOKS_KEY = "thelook_looks";
+import type { SavedLookFeedItem } from "@/lib/saved-looks-feed";
 const PREFS_KEY = "thelook_style_preferences";
 const RECOMMENDED_KEY = "thelook_recommended_looks_v2";
 const CURRENT_LOOK_KEY = "thelook_current_look_v2";
@@ -48,14 +49,6 @@ function stripItemImages(item: Item): Item {
 
 function stripLookImages(look: Look): Look {
   return { ...look, items: look.items.map(stripItemImages) };
-}
-
-function stripSavedLookImages(look: SavedLook): SavedLook {
-  return {
-    ...look,
-    image: look.image?.startsWith("data:image/") ? "" : look.image,
-    items: (look.items ?? []).map(stripItemImages),
-  };
 }
 
 function hydrateItemImage(item: Item, byId: Map<string, Item>): Item {
@@ -118,7 +111,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const [cart, setCart] = useState<Item[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [savedLooks, setSavedLooks] = useState<SavedLook[]>([]);
   const [lookbookOpen, setLookbookOpen] = useState(false);
   const [detailLook, setDetailLook] = useState<DetailLook | null>(null);
 
@@ -126,6 +118,15 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const userItems = wardrobeFeed.items;
   const avatarFeed = useAvatarFeed(user?.id, !isGuest);
   const avatars = avatarFeed.items;
+  const savedLooksFeed = useSavedLooksFeed(user?.id);
+  const savedLooks = useMemo<SavedLook[]>(() => {
+    const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
+    for (const item of userItems) hydrationItems.set(item.id, item);
+    return savedLooksFeed.looks.map((look) => ({
+      ...look,
+      items: (look.items ?? []).map((item) => hydrateItemImage(item, hydrationItems)),
+    }));
+  }, [catalog, savedLooksFeed.looks, userItems]);
   const [preferences, setPreferences] = useState<StylePreferences>({ occasion: "any", goal: "balanced" });
   const [locationPromptEnabled, setLocationPromptEnabled] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
@@ -200,31 +201,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     }
     const cachedLocks = JSON.parse(localStorage.getItem(userKey(LOCKS_KEY, user.id)) ?? "[]") as unknown;
     setLockedItemIds(Array.isArray(cachedLocks) ? cachedLocks.filter((id): id is string => typeof id === "string") : []);
-
-    // Saved looks
-    try {
-      const res = await fetch("/api/looks");
-      if (res.ok) {
-        const { looks } = await res.json() as { looks: SavedLook[] };
-        if (Array.isArray(looks) && looks.length > 0) {
-          const hydratedLooks = looks.map((l) => ({
-            ...l,
-            items: (l.items ?? []).map((entry) => hydrateItemImage(entry, hydrationItems)),
-          }));
-          setSavedLooks(hydratedLooks);
-          safeSetStorage(userKey(LOOKS_KEY, user.id), JSON.stringify(hydratedLooks.map(stripSavedLookImages)));
-        } else {
-          setSavedLooks([]);
-          safeSetStorage(userKey(LOOKS_KEY, user.id), "[]");
-        }
-      } else {
-        const cached = JSON.parse(localStorage.getItem(userKey(LOOKS_KEY, user.id)) ?? "[]") as SavedLook[];
-        setSavedLooks(cached);
-      }
-    } catch {
-      const cached = JSON.parse(localStorage.getItem(userKey(LOOKS_KEY, user.id)) ?? "[]") as SavedLook[];
-      setSavedLooks(cached);
-    }
 
     // Check if this is an actual user account switch
     const isActualUserSwitch = prevUserIdRef.current !== null && prevUserIdRef.current !== user.id;
@@ -955,11 +931,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   }
 
   // ---- lookbook: save/review outfits, persisted ----
-  function persistLooks(next: SavedLook[]) {
-    if (!user) return;
-    setSavedLooks(next);
-    safeSetStorage(userKey(LOOKS_KEY, user.id), JSON.stringify(next.map(stripSavedLookImages)));
-  }
   const lookItems = () => (equipped.length ? equipped : currentLook?.items ?? []);
 
   function saveLook() {
@@ -970,39 +941,72 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     const roles = currentLook?.items.length === items.length
       ? currentLook.roles
       : items.map((item) => item.slot);
-    const look: SavedLook = {
+    const look: SavedLookFeedItem = {
       id: crypto.randomUUID(),
       image,
       renderPath: currentRenderPath,
+      previewPath: null,
+      outfitDocumentId: null,
+      origin: "generated",
       formula: currentLook?.formula ?? "custom",
-      stylistTitle: currentLook?.stylistTitle,
-      cohesion: currentLook?.cohesion,
+      stylistTitle: currentLook?.stylistTitle ?? null,
+      cohesion: currentLook?.cohesion ?? null,
       items,
       roles,
       hardValid: true,
       createdAt: Date.now(),
     };
-    persistLooks([look, ...savedLooks]);
+    savedLooksFeed.mutate((current) => [look, ...current.filter((entry) => entry.id !== look.id)]);
     showToast("Saved to your lookbook");
-    // Persist to DB in background
-    fetch("/api/looks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        id: look.id,
-        renderPath: currentRenderPath,
-        formula: currentLook?.formula ?? "custom",
-        stylistTitle: currentLook?.stylistTitle,
-        cohesion: currentLook?.cohesion,
-        reason: currentLook?.aiReason,
-        items,
-        roles,
-      }),
-    }).catch(() => {});
+    void (async () => {
+      try {
+        const response = await fetch("/api/looks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            id: look.id,
+            renderPath: currentRenderPath,
+            formula: currentLook?.formula ?? "custom",
+            stylistTitle: currentLook?.stylistTitle,
+            cohesion: currentLook?.cohesion,
+            reason: currentLook?.aiReason,
+            items,
+            roles,
+          }),
+        });
+        const body = await response.json().catch(() => ({})) as { error?: string; renderPath?: string | null };
+        if (!response.ok) throw new Error(body.error ?? `Save failed (${response.status}).`);
+        if (body.renderPath && body.renderPath !== currentRenderPath) {
+          savedLooksFeed.mutate((current) => current.map((entry) => entry.id === look.id ? { ...entry, renderPath: body.renderPath ?? null } : entry));
+        }
+      } catch (error) {
+        savedLooksFeed.mutate((current) => current.filter((entry) => entry.id !== look.id));
+        showToast(`Could not save look: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
   }
   function removeLook(id: string) {
-    persistLooks(savedLooks.filter((l) => l.id !== id));
-    fetch(`/api/looks/${id}`, { method: "DELETE" }).catch(() => {});
+    const removed = savedLooksFeed.looks.find((look) => look.id === id);
+    const removedIndex = savedLooksFeed.looks.findIndex((look) => look.id === id);
+    savedLooksFeed.mutate((current) => current.filter((look) => look.id !== id));
+    void (async () => {
+      try {
+        const response = await fetch(`/api/looks/${id}`, { method: "DELETE" });
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        if (!response.ok) throw new Error(body.error ?? `Delete failed (${response.status}).`);
+        await savedLooksFeed.refresh();
+      } catch (error) {
+        if (removed) {
+          savedLooksFeed.mutate((current) => {
+            if (current.some((look) => look.id === id)) return current;
+            const next = [...current];
+            next.splice(Math.max(0, removedIndex), 0, removed);
+            return next;
+          });
+        }
+        showToast(`Could not delete look: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
   }
   function wearSavedLook(look: SavedLook) {
     if (!look.items.length) return;
@@ -1261,6 +1265,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
         onOpen={(l) => { setLookbookOpen(false); setDetailLook({ image: l.image, items: l.items, label: "Saved Look" }); }}
         onWear={wearSavedLook}
         onRemove={removeLook}
+        hasMore={savedLooksFeed.hasMore}
+        loadingMore={savedLooksFeed.loadingMore}
+        onLoadMore={savedLooksFeed.loadMore}
       />
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}
       {toast && (

@@ -8,9 +8,22 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
-    const { supabase } = await requirePermanentStudioUser();
-    const documents = await listCloudStudioDocuments(supabase);
-    return NextResponse.json({ documents });
+    const { supabase, user } = await requirePermanentStudioUser();
+    const [documents, linksResult] = await Promise.all([
+      listCloudStudioDocuments(supabase),
+      supabase
+        .from("saved_looks")
+        .select("id,outfit_document_id")
+        .eq("user_id", user.id)
+        .eq("origin", "manual")
+        .not("outfit_document_id", "is", null),
+    ]);
+    if (linksResult.error) throw new Error(linksResult.error.message);
+    const lookLinks = (linksResult.data ?? []).map((look) => ({
+      id: look.id as string,
+      outfitDocumentId: look.outfit_document_id as string,
+    }));
+    return NextResponse.json({ documents, lookLinks });
   } catch (error) {
     return studioApiError(error);
   }

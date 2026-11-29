@@ -20,10 +20,11 @@ export type SavedLook = {
 
 // Slide-over of saved outfits — review looks on other days; tap one for detail.
 export default function Lookbook({
-  open, looks, onClose, onOpen, onWear, onRemove,
+  open, looks, onClose, onOpen, onWear, onRemove, hasMore, loadingMore, onLoadMore,
 }: {
   open: boolean; looks: SavedLook[]; onClose: () => void;
   onOpen: (l: SavedLook) => void; onWear: (l: SavedLook) => void; onRemove: (id: string) => void;
+  hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
   return (
     <>
@@ -83,6 +84,16 @@ export default function Lookbook({
                 </button>
               </div>
             ))}
+            {hasMore && (
+              <button
+                type="button"
+                onClick={() => { void onLoadMore(); }}
+                disabled={loadingMore}
+                className="col-span-2 rounded-2xl border border-[#D9C6A8] bg-[#FBF8F1] px-4 py-3 text-xs font-semibold text-[#5F4C34] transition hover:border-[#B99B70] disabled:cursor-wait disabled:opacity-60"
+              >
+                {loadingMore ? "Loading more Looks…" : "Load more Looks"}
+              </button>
+            )}
           </div>
         )}
       </aside>

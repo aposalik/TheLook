@@ -18,6 +18,7 @@ import {
 } from "@/lib/studio/drafts";
 import { createEditorState, type StudioEditorState } from "@/lib/studio/editor";
 import { applyStudioTemplate, getStudioTemplate, type StudioTemplate } from "@/lib/studio/templates";
+import { invalidateSavedLooksFeed } from "./useSavedLooksFeed";
 
 type StudioSyncState = "loading" | "local" | "unsaved" | "saving" | "saved" | "offline" | "conflict" | "error";
 
@@ -123,21 +124,18 @@ export function useStudioPersistence({
       const localRecords = await listStudioDrafts(userId).catch(() => []);
       const localDocuments = localRecords.map((record) => record.document);
       let cloudDocuments: OutfitStudioDocument[] = [];
-      let manualLooks: Array<{ id: string; outfitDocumentId?: string | null; origin?: string }> = [];
+      let manualLooks: Array<{ id: string; outfitDocumentId: string }> = [];
 
       if (isVerifiedAccount) {
         try {
-          const [documentsResponse, looksResponse] = await Promise.all([
-            fetch("/api/studio/documents", { cache: "no-store" }),
-            fetch("/api/looks", { cache: "no-store" }),
-          ]);
+          const documentsResponse = await fetch("/api/studio/documents", { cache: "no-store" });
           if (documentsResponse.ok) {
-            const body = await documentsResponse.json() as { documents?: unknown[] };
+            const body = await documentsResponse.json() as {
+              documents?: unknown[];
+              lookLinks?: Array<{ id: string; outfitDocumentId: string }>;
+            };
             cloudDocuments = (body.documents ?? []).map(parseStudioDocument);
-          }
-          if (looksResponse.ok) {
-            const body = await looksResponse.json() as { looks?: Array<{ id: string; outfitDocumentId?: string | null; origin?: string }> };
-            manualLooks = body.looks ?? [];
+            manualLooks = body.lookLinks ?? [];
           }
         } catch {
           // IndexedDB remains canonical while offline.
@@ -153,9 +151,7 @@ export function useStudioPersistence({
       const cloudVersion = cloudDocuments.find((entry) => entry.id === selected.id);
       cloudKeysRef.current = new Map(cloudDocuments.map((entry) => [entry.id, contentKey(entry)]));
       lookLinksRef.current = new Map(
-        manualLooks
-          .filter((look): look is { id: string; outfitDocumentId: string; origin?: string } => look.origin === "manual" && Boolean(look.outfitDocumentId))
-          .map((look) => [look.outfitDocumentId, look.id]),
+        manualLooks.map((look) => [look.outfitDocumentId, look.id]),
       );
       const linkedLook = lookLinksRef.current.get(selected.id) ?? null;
 
@@ -398,8 +394,9 @@ export function useStudioPersistence({
     await saveStudioDraft(saved).catch(() => null);
     setSyncState("saved");
     setMessage(body.previewUploaded ? "Saved to Looks" : "Saved to Looks · preview upload pending");
+    if (userId) invalidateSavedLooksFeed(userId);
     return { ...body, document: saved };
-  }, [isVerifiedAccount, lookId, snapshot]);
+  }, [isVerifiedAccount, lookId, snapshot, userId]);
 
   const removeCurrent = useCallback(async () => {
     const current = documentRef.current;

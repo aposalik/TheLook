@@ -272,7 +272,7 @@ export async function dbInsertSavedLook(
   if (itemsError) throw new Error(`dbInsertSavedLookItems: ${itemsError.message}`);
 }
 
-export async function dbDeleteSavedLook(supabase: SupabaseClient, id: string): Promise<void> {
-  const { error } = await supabase.from("saved_looks").delete().eq("id", id);
+export async function dbDeleteSavedLook(supabase: SupabaseClient, userId: string, id: string): Promise<void> {
+  const { error } = await supabase.from("saved_looks").delete().eq("user_id", userId).eq("id", id);
   if (error) throw new Error(`dbDeleteSavedLook: ${error.message}`);
 }

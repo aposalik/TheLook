@@ -1,104 +1,102 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { dbInsertSavedLook } from "@/lib/db";
-import { signedUrl } from "@/lib/storage";
+import { signedUrls } from "@/lib/storage";
 import { validateOutfitCandidate, type Item } from "@/lib/recommend";
 import { recordLearningEvent } from "@/lib/studio/server-learning";
+import {
+  findExactRenderPath,
+  findMatchingRenderPath,
+  parseSavedLooksFeedQuery,
+  savedLookFeedRowToItem,
+  SAVED_LOOKS_FEED_COLUMNS,
+  type CompletedRenderJob,
+  type SavedLookFeedPage,
+  type SavedLookFeedRow,
+} from "@/lib/saved-looks-feed";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-export async function GET() {
+const PRIVATE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0",
+  Vary: "Cookie",
+};
+
+export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-    const userId = data.user.id;
-
-    const { data: lookRows, error: looksError } = await supabase
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user) {
+      return NextResponse.json({ error: "Not authenticated." }, { status: 401, headers: PRIVATE_HEADERS });
+    }
+    const userId = auth.user.id;
+    const options = parseSavedLooksFeedQuery(request.nextUrl.searchParams);
+    const { data, error } = await supabase
       .from("saved_looks")
-      .select("id, render_path, preview_path, outfit_document_id, origin, formula, stylist_title, cohesion, created_at, saved_look_items(item_snapshot, position, role)")
-      .order("created_at", { ascending: false });
-
-    if (looksError) throw new Error(looksError.message);
-
-    // Fetch user's completed render jobs in case any saved look needs auto-healing
-    const { data: completedJobs } = await supabase
-      .from("render_jobs")
-      .select("id, result_path, selected_items, completed_at")
+      .select(SAVED_LOOKS_FEED_COLUMNS)
       .eq("user_id", userId)
-      .eq("status", "completed")
-      .order("completed_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(options.offset, options.offset + options.limit);
+    if (error) throw new Error(`Could not load saved Looks feed: ${error.message}`);
 
-    const looks = await Promise.all(
-      (lookRows ?? []).map(async (row) => {
-        let renderPath = row.render_path as string | null;
+    const rows = ((data ?? []) as unknown as SavedLookFeedRow[]).slice(0, options.limit);
+    const hasMore = (data?.length ?? 0) > options.limit;
+    const missingRenderRows = rows.filter((row) => !row.render_path && row.origin !== "manual");
+    const healedPaths = new Map<string, string>();
 
-        // Auto-heal missing render_path if possible
-        if (!renderPath && row.origin !== "manual" && completedJobs && completedJobs.length > 0) {
-          const rowItems = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number; role: string }> | null) ?? []);
-          const rowItemIds = new Set(rowItems.map((entry) => entry.item_snapshot.id));
-          const matchingJob = completedJobs.find((job) => {
-            const jobItemIds = ((job.selected_items as Array<{ id: string }> | null) ?? []).map((i) => i.id);
-            return jobItemIds.length > 0 && jobItemIds.every((id) => rowItemIds.has(id));
-          }) ?? completedJobs[0];
-
-          if (matchingJob?.result_path) {
-            renderPath = matchingJob.result_path;
-            supabase.from("saved_looks").update({ render_path: renderPath }).eq("id", row.id).then();
-          }
+    // Auto-healing is exceptional: scan a bounded recent-job window once, and only
+    // repair exact item-set matches. Never attach an unrelated latest render.
+    if (missingRenderRows.length) {
+      const { data: jobs, error: jobsError } = await supabase
+        .from("render_jobs")
+        .select("result_path,selected_items")
+        .eq("user_id", userId)
+        .eq("status", "completed")
+        .order("completed_at", { ascending: false })
+        .limit(100);
+      if (!jobsError) {
+        for (const row of missingRenderRows) {
+          const path = findMatchingRenderPath(row, (jobs ?? []) as CompletedRenderJob[]);
+          if (path) healedPaths.set(row.id, path);
         }
+        await Promise.all([...healedPaths].map(([id, renderPath]) => (
+          supabase.from("saved_looks").update({ render_path: renderPath }).eq("user_id", userId).eq("id", id)
+        )));
+      }
+    }
 
-        const previewPath = row.preview_path as string | null;
-        let image = "";
-        if (renderPath) {
-          try {
-            image = await signedUrl("renders", renderPath);
-          } catch {
-            image = "";
-          }
-        } else if (previewPath) {
-          try {
-            image = await signedUrl("look-previews", previewPath);
-          } catch {
-            image = "";
-          }
-        }
-
-        const savedItems = ((row.saved_look_items as Array<{ item_snapshot: Item; position: number; role: string }> | null) ?? [])
-          .sort((a, b) => a.position - b.position);
-        const items = savedItems.map((entry) => entry.item_snapshot);
-        const storedRoles = savedItems.map((entry) => entry.role);
-        const manualLayered = row.origin === "manual" && storedRoles.some((role) => role === "mid" || role === "outer");
-        const roles = storedRoles.map((role) => {
-          if (row.origin !== "manual") return role;
-          if (role === "base") return manualLayered ? "base" : "top";
-          if (role === "mid") return "overshirt";
-          if (role === "shoe") return "shoes";
-          return role;
-        });
-        const hardValid = items.length > 0 && validateOutfitCandidate(row.formula as string, items, roles).valid;
-
-        return {
-          id: row.id as string,
-          image,
-          renderPath,
-          previewPath,
-          outfitDocumentId: row.outfit_document_id as string | null,
-          origin: row.origin as "generated" | "manual" | "assistant",
-          formula: row.formula as string,
-          stylistTitle: row.stylist_title as string | null,
-          cohesion: row.cohesion as number | null,
-          items,
-          roles,
-          hardValid,
-          createdAt: new Date(row.created_at as string).getTime(),
-        };
-      })
-    );
-
-    return NextResponse.json({ looks });
+    const renderPaths = rows.flatMap((row) => {
+      const path = healedPaths.get(row.id) ?? row.render_path;
+      return path ? [path] : [];
+    });
+    const previewPaths = rows.flatMap((row) => {
+      const renderPath = healedPaths.get(row.id) ?? row.render_path;
+      return !renderPath && row.preview_path ? [row.preview_path] : [];
+    });
+    const [renderUrls, previewUrls] = await Promise.all([
+      signedUrls("renders", [...new Set(renderPaths)]).catch(() => new Map<string, string>()),
+      signedUrls("look-previews", [...new Set(previewPaths)]).catch(() => new Map<string, string>()),
+    ]);
+    const looks = rows.map((row) => {
+      const healedPath = healedPaths.get(row.id) ?? null;
+      const renderPath = healedPath ?? row.render_path;
+      const image = renderPath ? (renderUrls.get(renderPath) ?? "") : (row.preview_path ? (previewUrls.get(row.preview_path) ?? "") : "");
+      return savedLookFeedRowToItem(row, image, healedPath);
+    });
+    const page: SavedLookFeedPage = {
+      looks,
+      offset: options.offset,
+      nextOffset: hasMore ? options.offset + rows.length : null,
+      hasMore,
+    };
+    return NextResponse.json(page, { headers: PRIVATE_HEADERS });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      { status: 500, headers: PRIVATE_HEADERS },
+    );
   }
 }
 
@@ -122,18 +120,15 @@ export async function POST(req: NextRequest) {
 
     let renderPath = body.renderPath;
     if (!renderPath) {
-      // Look up latest completed render job for this user as fallback
-      const { data: latestJob } = await supabase
+      // A missing client path may be recovered only from an exact outfit match.
+      const { data: jobs } = await supabase
         .from("render_jobs")
-        .select("result_path")
+        .select("result_path,selected_items")
         .eq("user_id", userId)
         .eq("status", "completed")
         .order("completed_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (latestJob?.result_path) {
-        renderPath = latestJob.result_path;
-      }
+        .limit(100);
+      renderPath = findExactRenderPath(body.items.map((item) => item.id), (jobs ?? []) as CompletedRenderJob[]);
     }
 
     const roles = Array.isArray(body.roles) && body.roles.length === body.items.length

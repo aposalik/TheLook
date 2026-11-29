@@ -19,6 +19,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     const { data: look } = await supabase
       .from("saved_looks")
       .select("preview_path, origin, formula, created_at, saved_look_items(item_snapshot, position, role)")
+      .eq("user_id", data.user.id)
       .eq("id", id)
       .maybeSingle();
     if (!look) return NextResponse.json({ error: "Look not found." }, { status: 404 });
@@ -46,7 +47,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
         });
       }
     }
-    await dbDeleteSavedLook(supabase, id);
+    await dbDeleteSavedLook(supabase, data.user.id, id);
     if (look?.preview_path) await deleteFromStorage("look-previews", look.preview_path as string).catch(() => {});
     return NextResponse.json({ ok: true });
   } catch (err) {
