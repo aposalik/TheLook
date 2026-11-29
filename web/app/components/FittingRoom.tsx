@@ -10,6 +10,7 @@ import BagDrawer from "./BagDrawer";
 import Lookbook, { type SavedLook } from "./Lookbook";
 import LookDetail, { type DetailLook } from "./LookDetail";
 import { useSoundEffects } from "../hooks/useSoundEffects";
+import { useAvatarFeed } from "../hooks/useAvatarFeed";
 import { peekWardrobeFeed, useWardrobeFeed } from "../hooks/useWardrobeFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
@@ -25,8 +26,7 @@ import {
   type StylePreferences,
   type WeatherContext,
 } from "@/lib/recommend";
-type Avatar = { id: string; url: string; storagePath?: string; isCutout?: boolean };
-const AV_KEY = "thelook_avatars";
+import type { AvatarFeedItem } from "@/lib/avatar-feed";
 const LOOKS_KEY = "thelook_looks";
 const PREFS_KEY = "thelook_style_preferences";
 const RECOMMENDED_KEY = "thelook_recommended_looks_v2";
@@ -104,7 +104,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const [recentlyUsedItemIds, setRecentlyUsedItemIds] = useState<string[]>([]);
   const generationSeedRef = useRef<number>(1);
 
-  const [avatars, setAvatars] = useState<Avatar[]>([]);
   const [activeAvatarId, setActiveAvatarId] = useState<string | null>(null);
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
   const [tryOnResult, setTryOnResult] = useState<string | null>(null);
@@ -125,6 +124,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
+  const avatarFeed = useAvatarFeed(user?.id, !isGuest);
+  const avatars = avatarFeed.items;
   const [preferences, setPreferences] = useState<StylePreferences>({ occasion: "any", goal: "balanced" });
   const [locationPromptEnabled, setLocationPromptEnabled] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
@@ -162,59 +163,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     const supabase = createClient();
     const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
     for (const item of peekWardrobeFeed(user.id)) hydrationItems.set(item.id, item);
-
-    // Avatars — fetch DB rows, generate signed URLs for display
-    try {
-      const { data: avRows } = await supabase
-        .from("avatars")
-        .select("id, storage_path")
-        .order("created_at", { ascending: true });
-
-      const cached = JSON.parse(localStorage.getItem(userKey(AV_KEY, user.id)) ?? "[]") as Avatar[];
-      const cachedMap = new Map(cached.map((c) => [c.id, c]));
-      const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
-
-      if (avRows && avRows.length > 0) {
-        const loaded: Avatar[] = await Promise.all(
-          avRows.map(async (row: { id: string; storage_path: string }) => {
-            // Signed URL must be fetched server-side; use the API route.
-            const res = await fetch(`/api/avatar/${row.id}/url`);
-            const d = await res.json() as { signedUrl?: string };
-            const existing = cachedMap.get(row.id);
-            return {
-              id: row.id,
-              storagePath: row.storage_path,
-              url: d.signedUrl ?? (existing?.url?.startsWith("data:") ? existing.url : existing?.url ?? ""),
-              isCutout: existing?.isCutout ?? false,
-            };
-          }),
-        );
-        setAvatars(loaded);
-        const chosen = (savedActiveId && loaded.find((a) => a.id === savedActiveId))
-          || loaded[0]
-          || null;
-        setActiveAvatarId(chosen?.id ?? null);
-        setCustomPhoto(chosen?.url ?? null);
-        safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(loaded));
-      } else {
-        // Fall back to localStorage (guest or first visit)
-        setAvatars(cached);
-        const chosen = (savedActiveId && cached.find((a) => a.id === savedActiveId))
-          || cached[0]
-          || null;
-        setActiveAvatarId(chosen?.id ?? null);
-        setCustomPhoto(chosen?.url ?? null);
-      }
-    } catch {
-      const cached = JSON.parse(localStorage.getItem(userKey(AV_KEY, user.id)) ?? "[]") as Avatar[];
-      const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
-      setAvatars(cached);
-      const chosen = (savedActiveId && cached.find((a) => a.id === savedActiveId))
-        || cached[0]
-        || null;
-      setActiveAvatarId(chosen?.id ?? null);
-      setCustomPhoto(chosen?.url ?? null);
-    }
 
     // Preferences
     try {
@@ -341,6 +289,19 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     void loadFromDb();
   }, [user, loadFromDb]);
 
+  useEffect(() => {
+    if (!user || !avatarFeed.hydrated) return;
+    const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
+    const chosen = avatars.find((avatar) => avatar.id === activeAvatarId)
+      ?? avatars.find((avatar) => avatar.id === savedActiveId)
+      ?? avatars[0]
+      ?? null;
+    // Avatar feed hydration is an external-store synchronization.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveAvatarId(chosen?.id ?? null);
+    setCustomPhoto(chosen?.url ?? null);
+  }, [activeAvatarId, avatarFeed.hydrated, avatars, user]);
+
   function addUserItem(itemOrItems: Item | Item[]) {
     const incoming = Array.isArray(itemOrItems) ? itemOrItems : [itemOrItems];
     if (!incoming.length) return;
@@ -444,16 +405,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     }).catch(() => {});
   }
 
-  function persistAvatars(next: Avatar[]) {
-    if (!user) return;
-    setAvatars(next);
-    safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(next));
-  }
-
   async function handleSaveAvatarFromModal(url: string, isCutout: boolean) {
-    const av: Avatar = { id: crypto.randomUUID(), url, isCutout };
-    const next = [...avatars, av];
-    persistAvatars(next);
+    const av: AvatarFeedItem = { id: crypto.randomUUID(), url, isCutout };
+    avatarFeed.mutate((current) => [...current, av]);
     setActiveAvatarId(av.id);
     setCustomPhoto(url);
     if (user) {
@@ -473,11 +427,11 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       }).then((r) => r.json()).then((d: { storagePath?: string; signedUrl?: string; error?: string }) => {
         if (d.error) { showToast(`Avatar upload: ${d.error}`); return; }
         if (d.storagePath) {
-          setAvatars((prev) => {
-            const updated = prev.map((a) => (a.id === av.id ? { ...a, storagePath: d.storagePath, url: d.signedUrl ?? a.url, isCutout } : a));
-            if (user) safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(updated));
-            return updated;
-          });
+          avatarFeed.mutate((current) => current.map((avatar) => (
+            avatar.id === av.id
+              ? { ...avatar, storagePath: d.storagePath, url: d.signedUrl ?? avatar.url, isCutout }
+              : avatar
+          )));
         }
       }).catch((e: unknown) => showToast(`Avatar upload failed: ${e instanceof Error ? e.message : String(e)}`));
     }
@@ -499,7 +453,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
   async function removeAvatar(id: string) {
     const next = avatars.filter((a) => a.id !== id);
-    persistAvatars(next);
+    avatarFeed.mutate(() => next);
     if (activeAvatarId === id) {
       const first = next[0] ?? null;
       setActiveAvatarId(first?.id ?? null);
@@ -510,6 +464,10 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       if (user) {
         safeSetStorage(userKey(ACTIVE_AV_KEY, user.id), first?.id ?? "");
       }
+    }
+    if (isGuest) {
+      showToast("Avatar removed");
+      return;
     }
     showToast("Deleting avatar from cloud storage…");
     try {
@@ -1105,6 +1063,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             activeAvatarId={activeAvatarId}
             onSelectAvatar={selectAvatar}
             onRemoveAvatar={removeAvatar}
+            hasMoreAvatars={!isGuest && avatarFeed.hasMore}
+            isLoadingMoreAvatars={avatarFeed.loadingMore}
+            onLoadMoreAvatars={() => { void avatarFeed.loadMore(); }}
             onOpenUploadModal={() => setAvatarUploadOpen(true)}
             onTryOn={runTryOn}
             onPrevAvatar={() => cycleAvatar(-1)}

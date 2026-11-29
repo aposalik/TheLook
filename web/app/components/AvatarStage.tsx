@@ -10,6 +10,7 @@ type Props = {
   isLoading: boolean; error: string | null;
   avatars: Avatar[]; activeAvatarId: string | null;
   onSelectAvatar: (id: string) => void; onRemoveAvatar: (id: string) => void;
+  hasMoreAvatars: boolean; isLoadingMoreAvatars: boolean; onLoadMoreAvatars: () => void;
   onOpenUploadModal: () => void;
   onTryOn: () => void;
   onPrevAvatar: () => void; onNextAvatar: () => void;
@@ -19,6 +20,7 @@ type Props = {
 export default function AvatarStage({
   activeItem, customPhoto, tryOnResult, mockPreview, isLoading, error,
   avatars, activeAvatarId, onSelectAvatar, onRemoveAvatar, onOpenUploadModal, onTryOn,
+  hasMoreAvatars, isLoadingMoreAvatars, onLoadMoreAvatars,
   onPrevAvatar, onNextAvatar, onSaveLook, onOpenLook,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,6 +165,16 @@ export default function AvatarStage({
               </button>
             );
           })}
+          {hasMoreAvatars && (
+            <button
+              type="button"
+              onClick={onLoadMoreAvatars}
+              disabled={isLoadingMoreAvatars}
+              className="h-13 rounded-xl border border-[#E8E3DB] px-3 text-[11px] font-semibold text-[#1A1A1A] transition hover:border-[#1A1A1A] disabled:opacity-50"
+            >
+              {isLoadingMoreAvatars ? "Loading…" : "Load more"}
+            </button>
+          )}
         </div>
       )}
 
@@ -172,6 +184,9 @@ export default function AvatarStage({
         activeAvatarId={activeAvatarId}
         onSelectAvatar={onSelectAvatar}
         onRemoveAvatar={onRemoveAvatar}
+        hasMoreAvatars={hasMoreAvatars}
+        isLoadingMoreAvatars={isLoadingMoreAvatars}
+        onLoadMoreAvatars={onLoadMoreAvatars}
         onOpenUploadModal={() => {
           setSettingsOpen(false);
           onOpenUploadModal();
