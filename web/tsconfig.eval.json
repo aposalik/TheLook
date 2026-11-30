@@ -61,6 +61,8 @@
     "lib/studio/learning.test.ts",
     "lib/studio/manual-look-cache.ts",
     "lib/studio/manual-look-cache.test.ts",
+    "lib/studio/preview.ts",
+    "lib/studio/preview.test.ts",
     "data/*.json"
   ]
 }
