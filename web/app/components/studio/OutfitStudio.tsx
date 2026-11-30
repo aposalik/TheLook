@@ -2,6 +2,25 @@
 /* eslint-disable @next/next/no-img-element -- signed private wardrobe URLs and transparent cutouts need native image loading */
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ClipboardList,
+  Columns2,
+  Copy,
+  FilePlus2,
+  LayoutTemplate,
+  Lock,
+  Redo2,
+  Save,
+  ScanSearch,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Unlock,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useAuth } from "@/app/components/auth/AuthProvider";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
@@ -24,6 +43,7 @@ import {
 import { exportStudioPreview } from "@/lib/studio/export-preview";
 import { analyzeManualLook, type ManualLookAnalysis } from "@/lib/studio/analysis";
 import type { ManualGeminiCritique } from "@/lib/studio/gemini-critic";
+import { DEFAULT_SPLIT_POSITION } from "@/lib/studio/split-inspection";
 import StudioArtboard from "./StudioArtboard";
 import { StudioPlanningPanel, StudioTemplateChooser } from "./StudioExpansionPanels";
 import WardrobeDock from "./WardrobeDock";
@@ -37,27 +57,14 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-function Icon({ name }: { name: "undo" | "redo" | "back" | "forward" | "trash" | "lock" | "export" | "clear" }) {
-  const paths = {
-    undo: <><path d="M9 7 4 12l5 5" /><path d="M5 12h8a6 6 0 0 1 6 6" /></>,
-    redo: <><path d="m15 7 5 5-5 5" /><path d="M19 12h-8a6 6 0 0 0-6 6" /></>,
-    back: <><path d="M8 7h9v9" /><path d="m17 7-10 10" /></>,
-    forward: <><path d="M16 17H7V8" /><path d="M7 17 17 7" /></>,
-    trash: <><path d="M4 7h16" /><path d="M9 7V4h6v3M7 7l1 13h8l1-13" /></>,
-    lock: <><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
-    export: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></>,
-    clear: <><path d="m5 5 14 14M19 5 5 19" /></>,
-  };
-  return <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
-}
-
 function ToolButton({ label, icon, disabled, active, onClick }: {
   label: string;
-  icon: Parameters<typeof Icon>[0]["name"];
+  icon: LucideIcon;
   disabled?: boolean;
   active?: boolean;
   onClick: () => void;
 }) {
+  const Icon = icon;
   return (
     <button
       type="button"
@@ -67,7 +74,7 @@ function ToolButton({ label, icon, disabled, active, onClick }: {
       onClick={onClick}
       className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-35 ${active ? "border-[#756047] bg-[#2d2924] text-white" : "border-[#ddd7cc] bg-white text-[#514b43] hover:border-[#aa9677]"}`}
     >
-      <Icon name={icon} /><span className="hidden xl:inline">{label}</span>
+      <Icon aria-hidden="true" className="h-4 w-4" /><span className="hidden xl:inline">{label}</span>
     </button>
   );
 }
@@ -102,6 +109,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   const [critiquing, setCritiquing] = useState(false);
   const [templateChooserOpen, setTemplateChooserOpen] = useState(false);
   const [planningOpen, setPlanningOpen] = useState(false);
+  const [splitInspectionNodeId, setSplitInspectionNodeId] = useState<string | null>(null);
+  const [splitPosition, setSplitPosition] = useState(DEFAULT_SPLIT_POSITION);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -127,6 +136,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   const syncNow = persistence.syncNow;
   const selected = editor.present.nodes.find((node) => node.id === editor.present.selectedNodeId) ?? null;
   const orderedLayers = editor.present.nodes.slice().sort((a, b) => b.zIndex - a.zIndex);
+  const splitInspectionActive = selected?.id === splitInspectionNodeId;
+
+  const selectStudioNode = useCallback((id: string | null) => {
+    if (id !== splitInspectionNodeId) setSplitInspectionNodeId(null);
+    setEditor((current) => selectNode(current, id));
+  }, [splitInspectionNodeId]);
 
   const addItem = useCallback((item: Item, position?: { x: number; y: number }) => {
     if (editor.present.nodes.length >= MAX_STUDIO_NODES) {
@@ -264,22 +279,24 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
             type="button"
             onClick={() => void saveToLooks()}
             disabled={savingLook || !editor.present.nodes.length || !persistence.ready}
-            className="h-9 rounded-xl bg-[#292621] px-3 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#292621] px-3 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
           >
+            <Save aria-hidden="true" className="h-3.5 w-3.5" />
             {savingLook ? "Saving…" : persistence.lookId ? "Update Look" : "Save to Looks"}
           </button>
-          <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="h-9 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] disabled:opacity-45">Analyze</button>
-          <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} className="h-9 rounded-xl bg-[#725d8a] px-3 text-[10px] font-bold text-white disabled:opacity-45">{critiquing ? "Reviewing…" : "Visual critique"}</button>
-          <button type="button" onClick={persistence.newDocument} disabled={!persistence.ready} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">New</button>
-          <button type="button" onClick={persistence.duplicateCurrent} disabled={!persistence.document} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Duplicate</button>
-          <button type="button" onClick={() => setTemplateChooserOpen(true)} disabled={!persistence.document} className="h-9 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Templates</button>
-          <button type="button" aria-expanded={planningOpen} onClick={() => setPlanningOpen((open) => !open)} disabled={!persistence.document} className="h-9 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Plan</button>
+          <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] disabled:opacity-45"><ScanSearch aria-hidden="true" className="h-3.5 w-3.5" />Analyze</button>
+          <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#725d8a] px-3 text-[10px] font-bold text-white disabled:opacity-45"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />{critiquing ? "Reviewing…" : "Visual critique"}</button>
+          <button type="button" onClick={persistence.newDocument} disabled={!persistence.ready} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />New</button>
+          <button type="button" onClick={persistence.duplicateCurrent} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><Copy aria-hidden="true" className="h-3.5 w-3.5" />Duplicate</button>
+          <button type="button" onClick={() => setTemplateChooserOpen(true)} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><LayoutTemplate aria-hidden="true" className="h-3.5 w-3.5" />Templates</button>
+          <button type="button" aria-expanded={planningOpen} onClick={() => setPlanningOpen((open) => !open)} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />Plan</button>
           <button
             type="button"
             onClick={() => void persistence.syncNow().then(() => showToast(isVerifiedAccount ? "Draft synced." : "Draft saved on this device.")).catch((error) => showToast(error instanceof Error ? error.message : "Draft save failed."))}
             disabled={!persistence.document || persistence.syncState === "saving"}
-            className="h-9 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] hover:border-[#789b88] disabled:opacity-40"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] hover:border-[#789b88] disabled:opacity-40"
           >
+            <Save aria-hidden="true" className="h-3.5 w-3.5" />
             {isVerifiedAccount ? "Save draft" : "Save locally"}
           </button>
           <button
@@ -289,8 +306,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
               void persistence.removeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Could not delete the outfit."));
             }}
             disabled={!persistence.document}
-            className="h-9 rounded-xl border border-[#ead0cb] bg-white px-3 text-[10px] font-bold text-[#9b4b40] hover:bg-[#fff5f3] disabled:opacity-40"
-          >Delete</button>
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ead0cb] bg-white px-3 text-[10px] font-bold text-[#9b4b40] hover:bg-[#fff5f3] disabled:opacity-40"
+          ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete</button>
           <span className="ml-auto text-[10px] font-semibold text-[#81786d] md:hidden">{persistence.message}</span>
           {persistence.syncState === "conflict" && (
             <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
@@ -314,17 +331,30 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
       <div className="overflow-x-auto border-b border-[#ded8cd] bg-[#f7f4ef] px-3 py-2 sm:px-5">
         <div className="mx-auto flex w-max min-w-full max-w-[1600px] items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
-            <ToolButton label="Undo" icon="undo" disabled={!editor.past.length} onClick={() => setEditor(undo)} />
-            <ToolButton label="Redo" icon="redo" disabled={!editor.future.length} onClick={() => setEditor(redo)} />
+            <ToolButton label="Undo" icon={Undo2} disabled={!editor.past.length} onClick={() => setEditor(undo)} />
+            <ToolButton label="Redo" icon={Redo2} disabled={!editor.future.length} onClick={() => setEditor(redo)} />
             <span className="mx-1 h-6 w-px bg-[#d9d2c7]" />
-            <ToolButton label="Backward" icon="back" disabled={!selected} onClick={() => selected && setEditor((current) => sendBackward(current, selected.id))} />
-            <ToolButton label="Forward" icon="forward" disabled={!selected} onClick={() => selected && setEditor((current) => bringForward(current, selected.id))} />
-            <ToolButton label={selected?.locked ? "Unlock" : "Lock"} icon="lock" active={selected?.locked} disabled={!selected} onClick={() => selected && setEditor((current) => toggleNodeLock(current, selected.id))} />
-            <ToolButton label="Delete" icon="trash" disabled={!selected} onClick={() => setEditor(deleteSelected)} />
+            <ToolButton label="Backward" icon={ArrowDown} disabled={!selected} onClick={() => selected && setEditor((current) => sendBackward(current, selected.id))} />
+            <ToolButton label="Forward" icon={ArrowUp} disabled={!selected} onClick={() => selected && setEditor((current) => bringForward(current, selected.id))} />
+            <ToolButton label={selected?.locked ? "Unlock" : "Lock"} icon={selected?.locked ? Unlock : Lock} active={selected?.locked} disabled={!selected} onClick={() => selected && setEditor((current) => toggleNodeLock(current, selected.id))} />
+            <ToolButton label="Delete" icon={Trash2} disabled={!selected} onClick={() => setEditor(deleteSelected)} />
+            <ToolButton
+              label={selected ? "Split inspection" : "Select a garment to use split inspection"}
+              icon={Columns2}
+              active={splitInspectionActive}
+              disabled={!selected}
+              onClick={() => {
+                if (!selected) return;
+                setSplitInspectionNodeId((current) => {
+                  if (current !== selected.id) setSplitPosition(DEFAULT_SPLIT_POSITION);
+                  return current === selected.id ? null : selected.id;
+                });
+              }}
+            />
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden text-[10px] font-medium text-[#8a8176] lg:inline">{editor.present.nodes.length}/{MAX_STUDIO_NODES} pieces · ⌘Z to undo</span>
-            <ToolButton label="Clear" icon="clear" disabled={!editor.present.nodes.length} onClick={() => setEditor(clearCanvas)} />
+            <ToolButton label="Clear" icon={X} disabled={!editor.present.nodes.length} onClick={() => setEditor(clearCanvas)} />
           </div>
         </div>
       </div>
@@ -340,12 +370,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
               <button
                 key={node.id}
                 type="button"
-                onClick={() => setEditor((current) => selectNode(current, node.id))}
+                onClick={() => selectStudioNode(node.id)}
                 className={`flex w-full items-center gap-2 rounded-xl border p-2 text-left transition ${node.id === selected?.id ? "border-[#a88d67] bg-[#eee6d9]" : "border-transparent hover:bg-white"}`}
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white"><img src={node.item.image} alt="" className="h-9 w-9 object-contain" /></span>
                 <span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-semibold">{node.item.title}</span><span className="text-[8px] uppercase tracking-wider text-[#958a7c]">Layer {orderedLayers.length - index}</span></span>
-                {node.locked && <span aria-label="Locked" className="text-[10px]">🔒</span>}
+                {node.locked && <Lock aria-label="Locked" className="h-3.5 w-3.5 text-[#70675d]" />}
               </button>
             ))}
             {!orderedLayers.length && <p className="px-3 py-8 text-center text-[10px] leading-4 text-[#968d82]">Added pieces appear here. The top row renders in front.</p>}
@@ -357,12 +387,18 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
           aspectRatio={persistence.document?.aspectRatio ?? "4:5"}
           background={persistence.document?.background ?? { type: "solid", value: "#f4f0e8" }}
           selectedNodeId={editor.present.selectedNodeId}
-          onSelect={(id) => setEditor((current) => selectNode(current, id))}
+          onSelect={selectStudioNode}
           onTransform={(id, transform) => setEditor((current) => transformNode(current, id, transform))}
           onDropItem={(itemId, position) => {
             const item = wardrobe.find((candidate) => candidate.id === itemId);
             if (item) addItem(item, position);
           }}
+          splitInspection={selected ? {
+            active: splitInspectionActive,
+            position: splitPosition,
+            selectedLabel: selected.item.title,
+            onPositionChange: setSplitPosition,
+          } : undefined}
         />
 
         <aside className="hidden rounded-[24px] border border-[#ded8cd] bg-[#f8f6f1] p-4 lg:block">

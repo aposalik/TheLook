@@ -1,7 +1,8 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- private signed previews use runtime URLs */
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Pencil, Shirt, Trash2, X } from "lucide-react";
 import type { Item } from "@/lib/recommend";
 
 export type SavedLook = {
@@ -31,18 +32,55 @@ export default function Lookbook({
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
   const [collection, setCollection] = useState<Collection>("fitting");
+  const [pendingRemoval, setPendingRemoval] = useState<SavedLook | null>(null);
+  const removeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const fittingLooks = useMemo(() => looks.filter((look) => look.origin !== "manual"), [looks]);
   const manualOutfits = useMemo(() => looks.filter((look) => look.origin === "manual"), [looks]);
   const visibleLooks = collection === "manual" ? manualOutfits : fittingLooks;
 
+  const closeRemovalDialog = useCallback(() => {
+    setPendingRemoval(null);
+    window.requestAnimationFrame(() => removeTriggerRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (!pendingRemoval) return;
+    cancelButtonRef.current?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRemovalDialog();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const first = cancelButtonRef.current;
+      const last = deleteButtonRef.current;
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [closeRemovalDialog, pendingRemoval]);
+
   return (
     <>
       {open && <button type="button" aria-label="Close Looks" className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />}
-      <aside aria-hidden={!open} className={`fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col bg-white shadow-xl transition-transform ${open ? "translate-x-0" : "translate-x-full"}`}>
+      <aside ref={panelRef} tabIndex={-1} aria-hidden={!open} className={`fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col bg-white shadow-xl transition-transform ${open ? "translate-x-0" : "translate-x-full"}`}>
         <div className="border-b border-[#E8E3DB] px-6 pb-3 pt-4">
           <div className="flex items-center justify-between">
             <div><h2 className="text-base font-semibold text-[#1A1A1A]">Your collections</h2><p className="mt-0.5 text-[11px] text-[#8A8480]">Fitting Room renders and Studio outfits stay separate.</p></div>
-            <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-lg text-[#8A8480] hover:text-[#1A1A1A]">×</button>
+            <button type="button" onClick={onClose} aria-label="Close collections" title="Close collections" className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           <div className="mt-4 grid grid-cols-2 rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] p-1" role="tablist" aria-label="Saved outfit collections">
             <button type="button" role="tab" aria-selected={collection === "fitting"} onClick={() => setCollection("fitting")} className={`rounded-lg px-3 py-2 text-[11px] font-bold transition ${collection === "fitting" ? "bg-white text-[#1A1A1A] shadow-sm" : "text-[#81786d]"}`}>Fitting Room Looks <span className="ml-1 text-[10px] text-[#9a9185]">{fittingLooks.length}</span></button>
@@ -69,9 +107,18 @@ export default function Lookbook({
                       </div>
                     )}
                   </button>
-                  <button type="button" onClick={() => onRemove(look.id)} aria-label="Remove" className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-xs text-white">×</button>
-                  {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md">Edit in Studio</button>}
-                  <button type="button" onClick={() => onWear(look)} className="mt-1.5 w-full rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]">Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      removeTriggerRef.current = event.currentTarget;
+                      setPendingRemoval(look);
+                    }}
+                    aria-label={`Delete ${look.stylistTitle ?? "saved look"}`}
+                    title="Delete look"
+                    className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-rose-700"
+                  ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-10 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
+                  <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
                 </article>
               ))}
               {hasMore && <button type="button" onClick={() => void onLoadMore()} disabled={loadingMore} className="col-span-2 rounded-2xl border border-[#D9C6A8] bg-[#FBF8F1] px-4 py-3 text-xs font-semibold text-[#5F4C34] transition hover:border-[#B99B70] disabled:cursor-wait disabled:opacity-60">{loadingMore ? "Loading more…" : `Load more ${collection === "manual" ? "Manual Outfits" : "Fitting Room Looks"}`}</button>}
@@ -79,6 +126,38 @@ export default function Lookbook({
           )}
         </div>
       </aside>
+      {pendingRemoval && (
+        <div
+          className="fixed inset-0 z-[90] grid place-items-center bg-black/55 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeRemovalDialog();
+          }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-look-title" aria-describedby="delete-look-description" className="w-full max-w-sm rounded-2xl border border-[#E8E3DB] bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-700"><AlertTriangle aria-hidden="true" className="h-5 w-5" /></span>
+              <div>
+                <h2 id="delete-look-title" className="text-base font-semibold text-[#1A1A1A]">Delete this outfit?</h2>
+                <p id="delete-look-description" className="mt-1 text-sm leading-5 text-[#6F6861]">Are you sure you want to delete this outfit? This action cannot be undone.</p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button ref={cancelButtonRef} type="button" onClick={closeRemovalDialog} className="rounded-xl border border-[#D9D2C7] bg-white px-4 py-2 text-sm font-semibold text-[#3F3932] hover:bg-[#F7F5F0]">Cancel</button>
+              <button
+                ref={deleteButtonRef}
+                type="button"
+                onClick={() => {
+                  const lookId = pendingRemoval.id;
+                  setPendingRemoval(null);
+                  onRemove(lookId);
+                  window.requestAnimationFrame(() => panelRef.current?.focus());
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
+              ><Trash2 aria-hidden="true" className="h-4 w-4" />Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

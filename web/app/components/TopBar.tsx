@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Bookmark, Download, Settings, X } from "lucide-react";
 
 type ProductMode = "fitting" | "studio";
 
@@ -76,7 +77,7 @@ export default function TopBar({
               aria-label="Settings"
               className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-sm font-medium shadow-sm transition active:scale-95 sm:px-3 ${settingsOpen ? "border-[#C4A882] bg-[#1A1A1A] text-white" : "border-[#E8E3DB] bg-white text-[#1A1A1A] hover:border-[#C4A882]"}`}
             >
-              <span aria-hidden="true">⚙️</span><span className="hidden lg:inline">Settings</span>
+              <Settings aria-hidden="true" className="h-4 w-4" /><span className="hidden lg:inline">Settings</span>
             </button>
             {settingsOpen && (
               <>
@@ -84,7 +85,7 @@ export default function TopBar({
                 <div role="dialog" aria-label="Workspace settings" className="absolute right-0 z-50 mt-2 w-80 space-y-4 rounded-2xl border border-[#E8E3DB] bg-white p-4 text-[#1A1A1A] shadow-xl">
                   <div className="flex items-center justify-between border-b border-[#E8E3DB] pb-2.5">
                     <p className="text-xs font-bold uppercase tracking-wider">Workspace Settings</p>
-                    <button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings" className="text-xs text-[#8A8480] hover:text-[#1A1A1A]">✕</button>
+                    <button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings" title="Close settings" className="rounded-md p-1 text-[#8A8480] hover:bg-[#F7F5F0] hover:text-[#1A1A1A]"><X aria-hidden="true" className="h-4 w-4" /></button>
                   </div>
                   <SettingSwitch
                     label="Ask for Location & Weather"
@@ -106,7 +107,7 @@ export default function TopBar({
           </div>
 
           <button type="button" onClick={onLookbookClick} className="relative flex items-center gap-2 rounded-xl border border-[#E8E3DB] bg-white px-2.5 py-2 text-sm font-medium text-[#1A1A1A] shadow-sm transition hover:border-[#C4A882] active:scale-95 sm:px-3">
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" /></svg>
+            <Bookmark aria-hidden="true" className="h-4 w-4" />
             <span className="hidden md:inline">Looks</span>
             {savedCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1A1A1A] px-1 text-[11px] font-bold text-white">{savedCount}</span>}
           </button>
@@ -123,7 +124,7 @@ export default function TopBar({
             title={exportDisabled ? `Nothing to export in ${mode === "studio" ? "Outfit Studio" : "Fitting Room"}` : `Export active ${mode === "studio" ? "Studio" : "Fitting Room"} view as WebP`}
             className="inline-flex items-center gap-2 rounded-xl border border-[#d9d2c7] bg-white px-2.5 py-2 text-sm font-semibold text-[#3f3932] shadow-sm transition hover:border-[#a78f6d] disabled:cursor-not-allowed disabled:opacity-40 sm:px-3"
           >
-            <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></svg>
+            <Download aria-hidden="true" className="h-4 w-4" />
             <span className="hidden xl:inline">{exportBusy ? "Exporting…" : "Export WebP"}</span>
           </button>
         </div>

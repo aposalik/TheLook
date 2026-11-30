@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- wardrobe thumbnails include runtime-signed private URLs */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import type { Item } from "@/lib/recommend";
 import { ARTBOARD_MIME } from "./StudioArtboard";
 
@@ -87,7 +88,7 @@ export default function WardrobeDock({
           </div>
           <label className="relative block shrink-0 sm:w-56">
             <span className="sr-only">Search wardrobe</span>
-            <svg aria-hidden="true" className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#948b80]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></svg>
+            <Search aria-hidden="true" className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#948b80]" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}

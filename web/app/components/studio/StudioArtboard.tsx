@@ -1,9 +1,10 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- native images preserve signed URL CORS behavior for Canvas export */
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { NodeTransform, StudioNode } from "@/lib/studio/editor";
 import type { OutfitStudioDocument } from "@/lib/studio/document";
+import { adjustSplitPosition, splitPositionFromClientX } from "@/lib/studio/split-inspection";
 
 const ARTBOARD_MIME = "application/x-thelook-wardrobe-item";
 
@@ -15,6 +16,12 @@ type Props = {
   onSelect: (id: string | null) => void;
   onTransform: (id: string, transform: Partial<NodeTransform>) => void;
   onDropItem: (itemId: string, position: { x: number; y: number }) => void;
+  splitInspection?: {
+    active: boolean;
+    position: number;
+    selectedLabel: string;
+    onPositionChange: (position: number) => void;
+  };
 };
 
 type Gesture = {
@@ -33,11 +40,13 @@ function GarmentNode({
   selected,
   onSelect,
   onTransform,
+  inspectionClone = false,
 }: {
   node: StudioNode;
   selected: boolean;
   onSelect: (id: string) => void;
   onTransform: (id: string, transform: NodeTransform) => void;
+  inspectionClone?: boolean;
 }) {
   const [draftOverride, setDraftOverride] = useState<NodeTransform | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -101,7 +110,7 @@ function GarmentNode({
 
   return (
     <div
-      className={`group absolute touch-none select-none ${node.locked ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"}`}
+      className={`group absolute select-none ${inspectionClone ? "pointer-events-none" : `touch-none ${node.locked ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"}`}`}
       style={{
         left: `${draft.x * 100}%`,
         top: `${draft.y * 100}%`,
@@ -110,15 +119,15 @@ function GarmentNode({
         transform: `rotate(${draft.rotation}deg)`,
         zIndex: node.zIndex + 1,
       }}
-      role="button"
-      tabIndex={0}
-      aria-label={`${node.item.title}${node.locked ? ", locked" : ""}`}
-      aria-pressed={selected}
-      onPointerDown={(event) => beginGesture(event, "drag")}
-      onPointerMove={moveGesture}
-      onPointerUp={endGesture}
-      onPointerCancel={endGesture}
-      onKeyDown={(event) => {
+      role={inspectionClone ? undefined : "button"}
+      tabIndex={inspectionClone ? -1 : 0}
+      aria-label={inspectionClone ? undefined : `${node.item.title}${node.locked ? ", locked" : ""}`}
+      aria-pressed={inspectionClone ? undefined : selected}
+      onPointerDown={inspectionClone ? undefined : (event) => beginGesture(event, "drag")}
+      onPointerMove={inspectionClone ? undefined : moveGesture}
+      onPointerUp={inspectionClone ? undefined : endGesture}
+      onPointerCancel={inspectionClone ? undefined : endGesture}
+      onKeyDown={inspectionClone ? undefined : (event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onSelect(node.id);
@@ -132,7 +141,7 @@ function GarmentNode({
         crossOrigin="anonymous"
         className="pointer-events-none h-full w-full object-contain drop-shadow-[0_12px_16px_rgba(32,26,18,0.14)]"
       />
-      {selected && (
+      {selected && !inspectionClone && (
         <>
           <span className="pointer-events-none absolute inset-0 rounded-md border-2 border-[#1f6b55] shadow-[0_0_0_1px_white]" />
           <span className="pointer-events-none absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full border-2 border-white bg-[#1f6b55] shadow" />
@@ -152,10 +161,49 @@ function GarmentNode({
   );
 }
 
-export default function StudioArtboard({ nodes, aspectRatio, background, selectedNodeId, onSelect, onTransform, onDropItem }: Props) {
+export default function StudioArtboard({ nodes, aspectRatio, background, selectedNodeId, onSelect, onTransform, onDropItem, splitInspection }: Props) {
   const backgroundStyle = background.type === "transparent"
     ? "transparent"
     : background.value;
+  const dividerDraggingRef = useRef(false);
+  const splitSelectedNode = splitInspection?.active
+    ? nodes.find((node) => node.id === selectedNodeId) ?? null
+    : null;
+
+  function updateDividerFromPointer(event: ReactPointerEvent<HTMLElement>) {
+    if (!splitInspection) return;
+    const artboard = event.currentTarget.closest<HTMLElement>("[data-studio-artboard]");
+    if (!artboard) return;
+    splitInspection.onPositionChange(splitPositionFromClientX(event.clientX, artboard.getBoundingClientRect()));
+  }
+
+  function beginDividerDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    dividerDraggingRef.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateDividerFromPointer(event);
+  }
+
+  function moveDivider(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!dividerDraggingRef.current) return;
+    event.preventDefault();
+    updateDividerFromPointer(event);
+  }
+
+  function endDividerDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!dividerDraggingRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dividerDraggingRef.current = false;
+  }
+
+  function handleDividerKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!splitInspection || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    splitInspection.onPositionChange(adjustSplitPosition(splitInspection.position, event.key));
+  }
 
   return (
     <div className="relative flex min-h-0 min-w-0 w-full flex-1 items-center justify-center overflow-hidden rounded-[28px] border border-[#ded8cd] bg-[#e9e4da] p-3 sm:p-5">
@@ -184,7 +232,7 @@ export default function StudioArtboard({ nodes, aspectRatio, background, selecte
           TheLook · Outfit Study
         </div>
 
-        {nodes.map((node) => (
+        {nodes.filter((node) => node.id !== splitSelectedNode?.id).map((node) => (
           <GarmentNode
             key={node.id}
             node={node}
@@ -193,6 +241,59 @@ export default function StudioArtboard({ nodes, aspectRatio, background, selecte
             onTransform={(id, transform) => onTransform(id, transform)}
           />
         ))}
+
+        {splitInspection?.active && splitSelectedNode && (
+          <div
+            className="pointer-events-none absolute inset-y-0 right-0 overflow-hidden"
+            style={{ left: `${splitInspection.position}%`, zIndex: splitSelectedNode.zIndex + 1 }}
+            aria-hidden="true"
+          >
+            <div
+              className="absolute inset-y-0"
+              style={{
+                left: `${(-splitInspection.position / (100 - splitInspection.position)) * 100}%`,
+                width: `${(100 / (100 - splitInspection.position)) * 100}%`,
+              }}
+            >
+              <GarmentNode
+                node={splitSelectedNode}
+                selected
+                inspectionClone
+                onSelect={onSelect}
+                onTransform={(id, transform) => onTransform(id, transform)}
+              />
+            </div>
+          </div>
+        )}
+
+        {splitInspection?.active && (
+          <>
+            <div className="pointer-events-none absolute inset-y-0 left-0 z-[1000] bg-black/[0.03]" style={{ width: `${splitInspection.position}%` }} aria-hidden="true" />
+            <div className="pointer-events-none absolute left-3 top-3 z-[1001] rounded-full bg-black/70 px-2.5 py-1 text-[9px] font-semibold text-white shadow">Underlying layers</div>
+            <div className="pointer-events-none absolute right-3 top-3 z-[1001] max-w-[45%] truncate rounded-full bg-[#1f6b55] px-2.5 py-1 text-[9px] font-semibold text-white shadow">Full {splitInspection.selectedLabel}</div>
+            <div
+              role="separator"
+              aria-label={`Inspection divider for ${splitInspection.selectedLabel}`}
+              aria-orientation="vertical"
+              aria-valuemin={10}
+              aria-valuemax={90}
+              aria-valuenow={Math.round(splitInspection.position)}
+              aria-valuetext={`${Math.round(splitInspection.position)} percent; underlying layers on the left, full selected garment on the right`}
+              tabIndex={0}
+              title="Drag, use arrow keys, or press Home/End to move the inspection divider"
+              className="absolute inset-y-0 z-[1002] w-7 -translate-x-1/2 cursor-col-resize touch-none outline-none focus-visible:ring-2 focus-visible:ring-[#1f6b55] focus-visible:ring-offset-2"
+              style={{ left: `${splitInspection.position}%` }}
+              onPointerDown={beginDividerDrag}
+              onPointerMove={moveDivider}
+              onPointerUp={endDividerDrag}
+              onPointerCancel={endDividerDrag}
+              onKeyDown={handleDividerKeyDown}
+            >
+              <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[#1f6b55] shadow-[0_0_0_1px_white]" />
+              <span aria-hidden="true" className="absolute left-1/2 top-1/2 grid h-9 w-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-[#1f6b55] text-[10px] font-bold text-white shadow-lg">⋮</span>
+            </div>
+          </>
+        )}
 
         {!nodes.length && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center px-8 text-center">
