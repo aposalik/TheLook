@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { Item } from "@/lib/recommend";
 import {
   createStudioDocument,
+  createStudioDocumentFromLook,
   documentToEditorState,
   duplicateStudioDocument,
   editorStateToDocument,
@@ -18,7 +19,8 @@ import {
 } from "@/lib/studio/drafts";
 import { createEditorState, type StudioEditorState } from "@/lib/studio/editor";
 import { applyStudioTemplate, getStudioTemplate, type StudioTemplate } from "@/lib/studio/templates";
-import { invalidateSavedLooksFeed } from "./useSavedLooksFeed";
+import { manualLookCacheItem } from "@/lib/studio/manual-look-cache";
+import { updateSavedLooksFeed } from "./useSavedLooksFeed";
 
 type StudioSyncState = "loading" | "local" | "unsaved" | "saving" | "saved" | "offline" | "conflict" | "error";
 
@@ -28,6 +30,12 @@ type ManualLookResponse = {
   previewUploaded: boolean;
 };
 
+export type StudioLookSeed = {
+  items: Item[];
+  roles: string[];
+  title?: string;
+};
+
 type UseStudioPersistenceOptions = {
   userId: string | null;
   isVerifiedAccount: boolean;
@@ -35,6 +43,7 @@ type UseStudioPersistenceOptions = {
   itemsLoading: boolean;
   editor: StudioEditorState;
   setEditor: Dispatch<SetStateAction<StudioEditorState>>;
+  initialLook?: StudioLookSeed | null;
 };
 
 function contentKey(document: OutfitStudioDocument): string {
@@ -80,10 +89,12 @@ export function useStudioPersistence({
   itemsLoading,
   editor,
   setEditor,
+  initialLook = null,
 }: UseStudioPersistenceOptions) {
   const [document, setDocument] = useState<OutfitStudioDocument | null>(null);
   const [documents, setDocuments] = useState<OutfitStudioDocument[]>([]);
   const [lookId, setLookId] = useState<string | null>(null);
+  const lookIdRef = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
   const [syncState, setSyncState] = useState<StudioSyncState>("loading");
   const [message, setMessage] = useState("Preparing local draft…");
@@ -103,11 +114,13 @@ export function useStudioPersistence({
   useEffect(() => { itemsRef.current = items; }, [items]);
   useEffect(() => { documentRef.current = document; }, [document]);
   useEffect(() => { syncStateRef.current = syncState; }, [syncState]);
+  useEffect(() => { lookIdRef.current = lookId; }, [lookId]);
 
   const applyDocument = useCallback((next: OutfitStudioDocument, nextLookId: string | null = null) => {
     documentRef.current = next;
     setDocument(next);
     setEditor(documentToEditorState(next, itemsRef.current));
+    lookIdRef.current = nextLookId;
     setLookId(nextLookId);
     setDocuments((current) => replaceDocument(current, next));
   }, [setEditor]);
@@ -144,7 +157,16 @@ export function useStudioPersistence({
       if (!active) return;
       const merged = mergeDocuments(localDocuments, cloudDocuments);
       const requestedId = new URLSearchParams(window.location.search).get("document");
-      const selected = (requestedId ? merged.find((entry) => entry.id === requestedId) : null)
+      const seeded = initialLook?.items.length
+        ? createStudioDocumentFromLook({
+            ownerId: userId,
+            items: initialLook.items,
+            roles: initialLook.roles,
+            title: initialLook.title,
+          })
+        : null;
+      const selected = seeded
+        ?? (requestedId ? merged.find((entry) => entry.id === requestedId) : null)
         ?? merged[0]
         ?? createStudioDocument({ ownerId: userId });
       const cloudVersion = cloudDocuments.find((entry) => entry.id === selected.id);
@@ -158,6 +180,7 @@ export function useStudioPersistence({
       documentRef.current = selected;
       setDocument(selected);
       setEditor(documentToEditorState(selected, itemsRef.current));
+      lookIdRef.current = linkedLook;
       setLookId(linkedLook);
       lastCloudKeyRef.current = cloudVersion ? contentKey(cloudVersion) : "";
       setSyncState(isVerifiedAccount ? (cloudVersion ? "saved" : "unsaved") : "local");
@@ -167,7 +190,7 @@ export function useStudioPersistence({
     })();
 
     return () => { active = false; };
-  }, [isVerifiedAccount, itemsLoading, setEditor, userId]);
+  }, [initialLook, isVerifiedAccount, itemsLoading, setEditor, userId]);
 
   const snapshot = useCallback(() => {
     const base = documentRef.current;
@@ -363,7 +386,7 @@ export function useStudioPersistence({
     if (cloudInFlightRef.current) await cloudInFlightRef.current.catch(() => null);
     const current = snapshot();
     if (!current) throw new Error("Outfit document is not ready.");
-    const activeLookId = lookId ?? crypto.randomUUID();
+    const activeLookId = lookIdRef.current ?? crypto.randomUUID();
     setSyncState("saving");
     setMessage("Saving to Looks…");
     const response = await fetch("/api/studio/looks", {
@@ -389,14 +412,29 @@ export function useStudioPersistence({
     lookLinksRef.current.set(saved.id, body.look.id);
     documentRef.current = saved;
     setDocument(saved);
+    lookIdRef.current = body.look.id;
     setLookId(body.look.id);
     setDocuments((currentList) => replaceDocument(currentList, saved));
     await saveStudioDraft(saved).catch(() => null);
     setSyncState("saved");
     setMessage(body.previewUploaded ? "Saved to Looks" : "Saved to Looks · preview upload pending");
-    if (userId) invalidateSavedLooksFeed(userId);
+    if (userId) {
+      const editorItems = editorRef.current.present.nodes
+        .slice()
+        .sort((a, b) => a.zIndex - b.zIndex)
+        .map((node) => node.item);
+      updateSavedLooksFeed(userId, (looks) => {
+        const next = manualLookCacheItem({
+          document: saved,
+          items: editorItems,
+          look: body.look,
+          previous: looks.find((entry) => entry.id === body.look.id),
+        });
+        return [next, ...looks.filter((entry) => entry.id !== next.id)];
+      });
+    }
     return { ...body, document: saved };
-  }, [isVerifiedAccount, lookId, snapshot, userId]);
+  }, [isVerifiedAccount, snapshot, userId]);
 
   const removeCurrent = useCallback(async () => {
     const current = documentRef.current;

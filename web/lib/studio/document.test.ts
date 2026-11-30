@@ -4,6 +4,7 @@ import type { Item } from "../recommend";
 import { addGarment, createEditorState, transformNode } from "./editor";
 import {
   createStudioDocument,
+  createStudioDocumentFromLook,
   documentToEditorState,
   duplicateStudioDocument,
   editorStateToDocument,
@@ -75,6 +76,24 @@ test("converts editor state to a serializable document without signed URLs", () 
   assert.equal(document.nodes[1]!.rotation, 7);
   assert.equal(serialized.includes("private-token"), false);
   assert.equal(serialized.includes("signed"), false);
+});
+
+test("seeds suggested looks with the exact recommendation roles", () => {
+  const document = createStudioDocumentFromLook({
+    ownerId: "00000000-0000-0000-0000-000000000001",
+    items: [shirt, privateShoe],
+    roles: ["outer", "shoes"],
+    title: "Exact recommendation",
+    now: NOW,
+  });
+
+  assert.equal(document.title, "Exact recommendation");
+  assert.deepEqual(document.nodes.map((node) => node.itemId), [shirt.id, privateShoe.id]);
+  assert.deepEqual(document.nodes.map((node) => node.wearingRole), ["outer", "shoe"]);
+
+  const reopened = documentToEditorState(document, [shirt, privateShoe]);
+  const roundTrip = editorStateToDocument(reopened, document, NOW);
+  assert.deepEqual(roundTrip.nodes.map((node) => node.wearingRole), ["outer", "shoe"]);
 });
 
 test("hydrates fresh wardrobe URLs when reopening a document", () => {

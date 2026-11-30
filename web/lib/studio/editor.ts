@@ -1,4 +1,5 @@
 import type { Item } from "../recommend";
+import type { StudioWearingRole } from "./document";
 
 export const MAX_STUDIO_NODES = 12;
 const MAX_HISTORY = 100;
@@ -16,6 +17,7 @@ export type StudioNode = NodeTransform & {
   item: Item;
   zIndex: number;
   locked: boolean;
+  wearingRole?: StudioWearingRole;
 };
 
 export type StudioSnapshot = {
@@ -94,6 +96,7 @@ export function addGarment(
   state: StudioEditorState,
   item: Item,
   position?: Pick<NodeTransform, "x" | "y">,
+  wearingRole?: StudioWearingRole,
 ): StudioEditorState {
   if (state.present.nodes.length >= MAX_STUDIO_NODES) return state;
   const initial = defaultTransform(item, state.present.nodes.length);
@@ -102,6 +105,7 @@ export function addGarment(
     item,
     zIndex: state.present.nodes.length,
     locked: false,
+    wearingRole,
     ...initial,
     ...(position ? {
       x: clamp(position.x - initial.width / 2, -0.8, 0.95),

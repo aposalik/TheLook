@@ -1,6 +1,6 @@
 import { getCatalog } from "@/lib/recommend";
-import FittingRoom from "./components/FittingRoom";
+import WorkspaceShell from "./components/WorkspaceShell";
 
 export default function Home() {
-  return <FittingRoom catalog={getCatalog()} />;
+  return <WorkspaceShell catalog={getCatalog()} initialMode="fitting" />;
 }

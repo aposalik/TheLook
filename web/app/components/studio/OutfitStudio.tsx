@@ -1,10 +1,9 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- signed private wardrobe URLs and transparent cutouts need native image loading */
 
-import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { useAuth } from "@/app/components/auth/AuthProvider";
-import { useStudioPersistence } from "@/app/hooks/useStudioPersistence";
+import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
 import type { Item } from "@/lib/recommend";
 import {
@@ -73,8 +72,24 @@ function ToolButton({ label, icon, disabled, active, onClick }: {
   );
 }
 
-export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
-  const { user, isGuest, isVerifiedAccount } = useAuth();
+export type OutfitStudioHandle = {
+  exportWebP: () => Promise<void>;
+};
+
+type OutfitStudioProps = {
+  catalog: Item[];
+  initialLook?: StudioLookSeed | null;
+  active?: boolean;
+  onExportAvailabilityChange?: (available: boolean, busy: boolean) => void;
+};
+
+const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function OutfitStudio({
+  catalog,
+  initialLook = null,
+  active = true,
+  onExportAvailabilityChange,
+}, ref) {
+  const { user, isVerifiedAccount } = useAuth();
   const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
@@ -106,6 +121,7 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
     itemsLoading: wardrobeLoading,
     editor,
     setEditor,
+    initialLook,
   });
 
   const syncNow = persistence.syncNow;
@@ -121,6 +137,7 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
   }, [editor.present.nodes.length, showToast]);
 
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       const command = event.metaKey || event.ctrlKey;
@@ -143,7 +160,7 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isVerifiedAccount, showToast, syncNow]);
+  }, [active, isVerifiedAccount, showToast, syncNow]);
 
   const analyzeCurrent = useCallback(async () => {
     const document = persistence.currentSnapshot;
@@ -215,48 +232,14 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
     }
   }
 
+  useImperativeHandle(ref, () => ({ exportWebP: exportPreview }));
+
+  useEffect(() => {
+    onExportAvailabilityChange?.(editor.present.nodes.length > 0, exporting);
+  }, [editor.present.nodes.length, exporting, onExportAvailabilityChange]);
+
   return (
     <main className="flex min-h-screen flex-col overflow-x-hidden bg-[#efebe4] text-[#28241f]">
-      <header className="z-40 border-b border-[#ded8cd] bg-[#faf8f4]/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-[70px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-4">
-            <Link href="/" className="shrink-0" aria-label="TheLook Fitting Room">
-              <img src="/brand/thelook-logo-light.png" alt="TheLook" className="h-12 w-[82px] object-contain" />
-            </Link>
-            <nav className="hidden items-center gap-1 rounded-2xl border border-[#e1dbd0] bg-white p-1 sm:flex" aria-label="Product areas">
-              <Link href="/" className="rounded-xl px-3 py-2 text-xs font-semibold text-[#756d63] transition hover:bg-[#f1ede6]">Fitting Room</Link>
-              <span className="rounded-xl bg-[#292621] px-3 py-2 text-xs font-semibold text-white">Outfit Studio</span>
-            </nav>
-          </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="hidden text-right md:block">
-              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#9a9185]">Phase 7 · {persistence.syncState}</p>
-              <p className="max-w-52 truncate text-[11px] font-semibold">{persistence.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void saveToLooks()}
-              disabled={savingLook || !editor.present.nodes.length || !persistence.ready}
-              title={isGuest ? "Sign in to save Looks across devices" : "Save this editable outfit to Looks"}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#292621] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-45 sm:px-3.5"
-            >
-              <span aria-hidden="true">◇</span><span className="hidden sm:inline">{savingLook ? "Saving…" : persistence.lookId ? "Update Look" : "Save to Looks"}</span>
-            </button>
-            <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-xs font-bold text-[#355f4e] disabled:opacity-45 sm:px-3.5"><span>✦</span><span className="hidden lg:inline">Analyze</span></button>
-            <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} title={!persistence.lookId ? "Save to Looks before requesting visual critique" : "Request a Gemini visual critique"} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#725d8a] px-3 text-xs font-bold text-white disabled:opacity-45 sm:px-3.5"><span>✦</span><span className="hidden lg:inline">{critiquing ? "Reviewing…" : "Visual critique"}</span></button>
-            <button
-              type="button"
-              aria-label={exporting ? "Exporting outfit preview" : "Export outfit as WebP"}
-              onClick={() => void exportPreview()}
-              disabled={exporting || !editor.present.nodes.length}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#d9d2c7] bg-white px-3 text-xs font-bold text-[#3f3932] shadow-sm transition hover:border-[#a78f6d] disabled:cursor-not-allowed disabled:opacity-45 sm:px-3.5"
-            >
-              <Icon name="export" /><span className="hidden xl:inline">{exporting ? "Exporting…" : "Export WebP"}</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
       <div className="overflow-x-auto border-b border-[#ded8cd] bg-white px-3 py-2 sm:px-5">
         <div className="mx-auto flex w-max min-w-full max-w-[1600px] items-center gap-2">
           <select
@@ -277,6 +260,16 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
             placeholder="Outfit title"
             maxLength={120}
           />
+          <button
+            type="button"
+            onClick={() => void saveToLooks()}
+            disabled={savingLook || !editor.present.nodes.length || !persistence.ready}
+            className="h-9 rounded-xl bg-[#292621] px-3 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {savingLook ? "Saving…" : persistence.lookId ? "Update Look" : "Save to Looks"}
+          </button>
+          <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="h-9 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] disabled:opacity-45">Analyze</button>
+          <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} className="h-9 rounded-xl bg-[#725d8a] px-3 text-[10px] font-bold text-white disabled:opacity-45">{critiquing ? "Reviewing…" : "Visual critique"}</button>
           <button type="button" onClick={persistence.newDocument} disabled={!persistence.ready} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">New</button>
           <button type="button" onClick={persistence.duplicateCurrent} disabled={!persistence.document} className="h-9 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Duplicate</button>
           <button type="button" onClick={() => setTemplateChooserOpen(true)} disabled={!persistence.document} className="h-9 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40">Templates</button>
@@ -433,4 +426,6 @@ export default function OutfitStudio({ catalog }: { catalog: Item[] }) {
       {toast && <div role="status" className="fixed bottom-40 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</div>}
     </main>
   );
-}
+});
+
+export default OutfitStudio;

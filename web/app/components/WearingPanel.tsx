@@ -38,6 +38,7 @@ type Props = {
   stylistWarning?: string | null;
   recommendedLooks: Look[];
   onSelectLook: (look: Look) => void;
+  onEditInStudio: (look: Look) => void;
   onClearSuggestions?: () => void;
   onClearAll?: () => void;
   feedbackSignal: OutfitFeedbackSignal | null;
@@ -61,6 +62,7 @@ export default function WearingPanel({
   stylistWarning,
   recommendedLooks,
   onSelectLook,
+  onEditInStudio,
   onClearSuggestions,
   onClearAll,
   feedbackSignal,
@@ -208,27 +210,23 @@ export default function WearingPanel({
               const selected = currentLook === look;
               const badge = lookQualityBadge(look);
               return (
-                <button
+                <div
                   key={`${look.formula}-${look.items.map((item) => item.id).join("-")}`}
-                  type="button"
-                  onClick={() => onSelectLook(look)}
-                  aria-pressed={selected}
-                  className={`rounded-2xl border p-2 text-left transition ${selected ? "border-[#C4A882] bg-[#EDE5D8] shadow-sm" : "border-[#E8E3DB] bg-white hover:border-[#C4A882]/70"}`}
+                  className={`rounded-2xl border p-2 transition ${selected ? "border-[#C4A882] bg-[#EDE5D8] shadow-sm" : "border-[#E8E3DB] bg-white hover:border-[#C4A882]/70"}`}
                 >
-                  <div className="mb-2 flex -space-x-2 overflow-hidden">
-                    {look.items.slice(0, 4).map((item) => (
-                      <span key={item.id} className="h-9 w-9 overflow-hidden rounded-full border-2 border-white bg-[#F7F5F0] p-0.5 flex items-center justify-center">
-                        {item.image ? (
-                          <img src={item.image} alt="" className="h-full w-full object-contain" />
-                        ) : (
-                          <span className="text-[10px]" aria-hidden="true">👕</span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {look.stylistTitle ?? (formatArchetype(look.archetype) || look.formula)}</p>
-                  <p className="mt-0.5 text-[10px] font-medium text-[#8A8480] capitalize">{badge.label}</p>
-                </button>
+                  <button type="button" onClick={() => onSelectLook(look)} aria-pressed={selected} className="w-full text-left">
+                    <div className="mb-2 flex -space-x-2 overflow-hidden">
+                      {look.items.slice(0, 4).map((item) => (
+                        <span key={item.id} className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-[#F7F5F0] p-0.5">
+                          {item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-[10px]" aria-hidden="true">👕</span>}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {look.stylistTitle ?? (formatArchetype(look.archetype) || look.formula)}</p>
+                    <p className="mt-0.5 text-[10px] font-medium text-[#8A8480] capitalize">{badge.label}</p>
+                  </button>
+                  <button type="button" onClick={() => onEditInStudio(look)} className="mt-2 w-full rounded-lg border border-[#C9B38F] bg-white px-2 py-1 text-[9px] font-bold text-[#5F4C34] hover:border-[#9B7A4A]">Edit in Studio</button>
+                </div>
               );
             })}
           </div>
@@ -367,6 +365,7 @@ export default function WearingPanel({
             {currentLook.stylistTitle && <p className="mb-1 text-sm font-semibold text-[#1A1A1A]">{currentLook.stylistTitle}</p>}
             <p className="text-xs leading-relaxed text-[#1A1A1A]/80">{currentLook.reason}</p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={() => onEditInStudio(currentLook)} className="rounded-full border border-[#C9B38F] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#5F4C34] transition hover:border-[#9B7A4A]">Edit in Studio</button>
               <button
                 type="button"
                 onClick={() => onFeedback("like")}

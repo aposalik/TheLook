@@ -20,10 +20,11 @@ export type SavedLook = {
 
 // Slide-over of saved outfits — review looks on other days; tap one for detail.
 export default function Lookbook({
-  open, looks, onClose, onOpen, onWear, onRemove, hasMore, loadingMore, onLoadMore,
+  open, looks, onClose, onOpen, onWear, onRemove, onEdit, hasMore, loadingMore, onLoadMore,
 }: {
   open: boolean; looks: SavedLook[]; onClose: () => void;
   onOpen: (l: SavedLook) => void; onWear: (l: SavedLook) => void; onRemove: (id: string) => void;
+  onEdit?: (l: SavedLook) => void;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
   return (
@@ -67,14 +68,11 @@ export default function Lookbook({
                   )}
                 </button>
                 <button onClick={() => onRemove(l.id)} aria-label="Remove" className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-xs text-white">×</button>
-                {l.origin === "manual" && l.outfitDocumentId && (
-                  <Link
-                    href={`/studio?document=${encodeURIComponent(l.outfitDocumentId)}`}
-                    className="absolute bottom-10 left-1/2 -translate-x-1/2 rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"
-                  >
-                    Edit in Studio
-                  </Link>
-                )}
+                {onEdit ? (
+                  <button type="button" onClick={() => onEdit(l)} className="absolute bottom-10 left-1/2 -translate-x-1/2 rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md">Edit in Studio</button>
+                ) : l.origin === "manual" && l.outfitDocumentId ? (
+                  <Link href={`/studio?document=${encodeURIComponent(l.outfitDocumentId)}`} className="absolute bottom-10 left-1/2 -translate-x-1/2 rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md">Edit in Studio</Link>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => onWear(l)}

@@ -1,6 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import TopBar from "./TopBar";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import AvatarStage from "./AvatarStage";
 import WearingPanel from "./WearingPanel";
 import WardrobeCatalog from "./WardrobeCatalog";
@@ -38,6 +37,20 @@ const FEEDBACK_KEY = "thelook_outfit_feedback";
 const LOCKS_KEY = "thelook_locked_items";
 const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
 
+export type FittingRoomHandle = {
+  exportWebP: () => Promise<void>;
+  wearSavedLook: (look: SavedLook) => void;
+};
+
+type FittingRoomProps = {
+  catalog: Item[];
+  sounds: ReturnType<typeof useSoundEffects>;
+  locationPromptEnabled: boolean;
+  onLocationPromptToggle: (enabled: boolean) => void;
+  onEditInStudio: (look: Look) => void;
+  onExportAvailabilityChange?: (available: boolean, busy: boolean) => void;
+};
+
 function userKey(base: string, userId: string) {
   return `${base}:${userId}`;
 }
@@ -55,6 +68,20 @@ function hydrateItemImage(item: Item, byId: Map<string, Item>): Item {
   if (item.image) return item;
   const existing = byId.get(item.id);
   return existing?.image ? { ...item, image: existing.image } : item;
+}
+
+async function imageToWebPBlob(source: string): Promise<Blob> {
+  const response = await fetch(source);
+  if (!response.ok) throw new Error("The active fitting-room image could not be loaded.");
+  const bitmap = await createImageBitmap(await response.blob());
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("WebP export is not supported by this browser.");
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("WebP export failed.")), "image/webp", 0.92));
 }
 
 /** Safe localStorage write that catches QuotaExceededError, clears transient caches, and avoids crashing */
@@ -84,8 +111,14 @@ function safeSetStorage(key: string, value: string) {
   }
 }
 
-export default function FittingRoom({ catalog }: { catalog: Item[] }) {
-  const sounds = useSoundEffects();
+const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function FittingRoom({
+  catalog,
+  sounds,
+  locationPromptEnabled,
+  onLocationPromptToggle,
+  onEditInStudio,
+  onExportAvailabilityChange,
+}, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const prevUserIdRef = useRef<string | null>(null);
   const [equipped, setEquipped] = useState<Item[]>([]);
@@ -103,6 +136,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const [tryOnRenderPath, setTryOnRenderPath] = useState<string | null>(null);
   const [mockPreview, setMockPreview] = useState<{ photo: string; garment: string; title: string } | null>(null);
   const [isTryOnLoading, setIsTryOnLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [tryOnError, setTryOnError] = useState<string | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -128,14 +162,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     }));
   }, [catalog, savedLooksFeed.looks, userItems]);
   const [preferences, setPreferences] = useState<StylePreferences>({ occasion: "any", goal: "balanced" });
-  const [locationPromptEnabled, setLocationPromptEnabled] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    try {
-      return window.localStorage.getItem(LOCATION_PROMPT_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  });
   const [pendingGenerateAnchors, setPendingGenerateAnchors] = useState<string[] | null>(null);
   const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
   const [manualCityInput, setManualCityInput] = useState<string>("");
@@ -152,8 +178,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   }
 
   function toggleLocationPrompt(enabled: boolean) {
-    setLocationPromptEnabled(enabled);
     safeSetStorage(LOCATION_PROMPT_KEY, String(enabled));
+    onLocationPromptToggle(enabled);
     showToast(enabled ? "Location & weather prompt enabled" : "Location & weather prompt turned off");
   }
 
@@ -919,6 +945,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   function addToBag() {
     if (equipped.length === 0) return;
     setCart((prev) => [...prev, ...equipped]);
+    setBagOpen(true);
     showToast(`${equipped.length} item${equipped.length !== 1 ? "s" : ""} added to bag`);
   }
 
@@ -1026,6 +1053,32 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     );
     showToast("Look equipped — recommendations will learn from it");
   }
+  async function exportCurrentWebP() {
+    const image = tryOnResult ?? mockPreview?.garment;
+    if (!image) return;
+    setIsExporting(true);
+    try {
+      const blob = await imageToWebPBlob(image);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `thelook-fitting-${new Date().toISOString().slice(0, 10)}.webp`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Fitting Room WebP exported.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "WebP export failed.");
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
+  useImperativeHandle(ref, () => ({ exportWebP: exportCurrentWebP, wearSavedLook }));
+
+  useEffect(() => {
+    onExportAvailabilityChange?.(Boolean(tryOnResult ?? mockPreview?.garment), isExporting);
+  }, [isExporting, mockPreview?.garment, onExportAvailabilityChange, tryOnResult]);
+
   function openCurrentLook() {
     const image = tryOnResult ?? mockPreview?.garment;
     if (!image) return;
@@ -1039,21 +1092,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
   return (
     <div className="min-h-screen bg-[#F7F5F0] text-[#1A1A1A] antialiased">
-      <TopBar
-        cartCount={cart.length}
-        onBagClick={() => setBagOpen(true)}
-        savedCount={savedLooks.length}
-        onLookbookClick={() => setLookbookOpen(true)}
-        soundEnabled={sounds.enabled}
-        onSoundToggle={sounds.toggle}
-        locationPromptEnabled={locationPromptEnabled}
-        onLocationPromptToggle={toggleLocationPrompt}
-        activeWeather={preferences.weather ?? null}
-        onClearWeather={() => updatePreferences({ ...preferences, weather: null })}
-        accountLabel={isVerifiedAccount ? (user?.email ?? "Account") : "Guest wardrobe"}
-        isGuest={isGuest}
-        onAccountClick={() => setAccountOpen(true)}
-      />
       <main className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
           <AvatarStage
@@ -1091,6 +1129,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             stylistWarning={stylistWarning}
             recommendedLooks={recommendedLooks}
             onSelectLook={chooseRecommendedLook}
+            onEditInStudio={onEditInStudio}
             onClearSuggestions={clearSuggestions}
             onClearAll={clearAllEquipped}
             feedbackSignal={feedbackForLook(currentLook)}
@@ -1278,4 +1317,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       )}
     </div>
   );
-}
+});
+
+export default FittingRoom;

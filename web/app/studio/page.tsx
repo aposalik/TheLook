@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import OutfitStudio from "@/app/components/studio/OutfitStudio";
+import WorkspaceShell from "@/app/components/WorkspaceShell";
 import { getCatalog } from "@/lib/recommend";
 
 export const metadata: Metadata = {
@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function OutfitStudioPage() {
-  return <OutfitStudio catalog={getCatalog()} />;
+  return <WorkspaceShell catalog={getCatalog()} initialMode="studio" />;
 }

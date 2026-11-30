@@ -1,6 +1,7 @@
 import type { Item } from "../recommend";
 import {
   MAX_STUDIO_NODES,
+  addGarment,
   createEditorState,
   type StudioEditorState,
   type StudioNode,
@@ -115,6 +116,16 @@ export function inferWearingRole(item: Item): StudioWearingRole {
   return "base";
 }
 
+export function lookRoleToStudioRole(item: Item, role?: string): StudioWearingRole {
+  if (role === "base" || role === "top" || role === "innerwear") return "base";
+  if (role === "mid" || role === "overshirt") return "mid";
+  if (role === "outer" || role === "outerwear") return "outer";
+  if (role === "bottom") return "bottom";
+  if (role === "shoe" || role === "shoes") return "shoe";
+  if (role === "accessory") return "accessory";
+  return inferWearingRole(item);
+}
+
 export function createStudioDocument({
   id = crypto.randomUUID(),
   ownerId,
@@ -141,6 +152,26 @@ export function createStudioDocument({
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export function createStudioDocumentFromLook({
+  ownerId,
+  items,
+  roles,
+  title = "Suggested outfit",
+  now = new Date().toISOString(),
+}: {
+  ownerId: string;
+  items: Item[];
+  roles: string[];
+  title?: string;
+  now?: string;
+}): OutfitStudioDocument {
+  let editor = createEditorState();
+  items.slice(0, MAX_STUDIO_NODES).forEach((item, index) => {
+    editor = addGarment(editor, item, undefined, lookRoleToStudioRole(item, roles[index]));
+  });
+  return editorStateToDocument(editor, createStudioDocument({ ownerId, title, now }), now);
 }
 
 export function duplicateStudioDocument(
@@ -189,7 +220,7 @@ export function editorStateToDocument(
         opacity: 1,
         flipX: false,
         locked: node.locked,
-        wearingRole: inferWearingRole(node.item),
+        wearingRole: node.wearingRole ?? inferWearingRole(node.item),
       })),
   };
 }
@@ -223,6 +254,7 @@ export function documentToEditorState(
       rotation: node.rotation,
       zIndex: node.zIndex,
       locked: node.locked,
+      wearingRole: node.wearingRole,
     };
   });
   return createEditorState(nodes);

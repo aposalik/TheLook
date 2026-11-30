@@ -35,6 +35,8 @@
     "lib/saved-looks-feed.test.ts",
     "lib/saved-looks-feed-cache.ts",
     "lib/saved-looks-feed-cache.test.ts",
+    "lib/workspace.ts",
+    "lib/workspace.test.ts",
     "lib/outfit-feedback.ts",
     "lib/outfit-feedback.test.ts",
     "lib/collage.ts",
@@ -57,6 +59,8 @@
     "lib/studio/gemini-critic.test.ts",
     "lib/studio/learning.ts",
     "lib/studio/learning.test.ts",
+    "lib/studio/manual-look-cache.ts",
+    "lib/studio/manual-look-cache.test.ts",
     "data/*.json"
   ]
 }
