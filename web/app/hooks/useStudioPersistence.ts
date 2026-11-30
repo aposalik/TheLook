@@ -114,7 +114,6 @@ export function useStudioPersistence({
 
   useEffect(() => {
     if (!userId || itemsLoading || bootstrappedOwnerRef.current === userId) return;
-    bootstrappedOwnerRef.current = userId;
     let active = true;
     setReady(false);
     setSyncState("loading");
@@ -163,6 +162,7 @@ export function useStudioPersistence({
       lastCloudKeyRef.current = cloudVersion ? contentKey(cloudVersion) : "";
       setSyncState(isVerifiedAccount ? (cloudVersion ? "saved" : "unsaved") : "local");
       setMessage(isVerifiedAccount ? (cloudVersion ? "Saved to cloud" : "Saved on this device") : "Guest draft · this device only");
+      bootstrappedOwnerRef.current = userId;
       setReady(true);
     })();
 
