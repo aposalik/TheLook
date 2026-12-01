@@ -15,6 +15,7 @@
     "lib/recommend.ts",
     "lib/recommend.eval.ts",
     "lib/recommend.eval.test.ts",
+    "lib/recommend-recovery.test.ts",
     "lib/gemini.ts",
     "lib/stylist-judge.ts",
     "lib/stylist-judge.test.ts",

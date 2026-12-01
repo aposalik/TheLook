@@ -1093,3 +1093,97 @@ export function recommend(
   }
   return chosen.slice(0, candidateCount);
 }
+
+export type RecommendationRecovery = {
+  looks: Look[];
+  usedAnchorIds: string[];
+  releasedAnchorIds: string[];
+  relaxed: boolean;
+};
+
+/**
+ * Keeps strict anchor locking as the normal path, but avoids a dead end when
+ * selected garments cannot coexist (for example two bottoms or dress+bottom).
+ * Recovery is bounded and deterministic: first try releasing exactly one
+ * anchor, then grow the best valid single-anchor set. Invalid outfits are
+ * never returned and no garment metadata is mutated.
+ */
+export function recommendWithAnchorRecovery(
+  anchors: string[],
+  k = 3,
+  options: RecommendOptions = {},
+): RecommendationRecovery {
+  const requested = [...new Set(anchors.filter(Boolean))];
+  const strict = recommend(requested, k, options);
+  if (strict.length || requested.length === 0) {
+    return { looks: strict, usedAnchorIds: requested, releasedAnchorIds: [], relaxed: false };
+  }
+
+  const MAX_RECOVERY_ATTEMPTS = 36;
+  let attempts = 0;
+  const run = (ids: string[]) => {
+    if (attempts >= MAX_RECOVERY_ATTEMPTS) return [] as Look[];
+    attempts += 1;
+    return recommend(ids, k, options);
+  };
+  const quality = (looks: Look[]) => looks[0]?.score ?? -1;
+
+  // The common case is one conflicting selection. Preserve every other
+  // anchor and choose the highest-scoring valid recovery deterministically.
+  let best: { ids: string[]; looks: Look[] } | null = null;
+  for (let index = 0; index < requested.length; index++) {
+    const ids = requested.filter((_, candidateIndex) => candidateIndex !== index);
+    const looks = run(ids);
+    if (looks.length && (!best || quality(looks) > quality(best.looks))) best = { ids, looks };
+  }
+  if (best) {
+    const used = new Set(best.ids);
+    return {
+      looks: best.looks,
+      usedAnchorIds: best.ids,
+      releasedAnchorIds: requested.filter((id) => !used.has(id)),
+      relaxed: true,
+    };
+  }
+
+  // If more than one selection conflicts, start from the strongest valid
+  // anchor and greedily add compatible selections back within the attempt cap.
+  for (const id of requested) {
+    const looks = run([id]);
+    if (looks.length && (!best || quality(looks) > quality(best.looks))) best = { ids: [id], looks };
+  }
+  if (best) {
+    let improved = true;
+    while (improved && attempts < MAX_RECOVERY_ATTEMPTS) {
+      improved = false;
+      let nextBest: { ids: string[]; looks: Look[] } | null = null;
+      for (const id of requested) {
+        if (best.ids.includes(id)) continue;
+        const candidateIds: string[] = [...best.ids, id];
+        const looks = run(candidateIds);
+        if (looks.length && (!nextBest || quality(looks) > quality(nextBest.looks))) nextBest = { ids: candidateIds, looks };
+      }
+      if (nextBest) {
+        best = nextBest;
+        improved = true;
+      }
+    }
+    const used = new Set(best.ids);
+    return {
+      looks: best.looks,
+      usedAnchorIds: best.ids,
+      releasedAnchorIds: requested.filter((id) => !used.has(id)),
+      relaxed: true,
+    };
+  }
+
+  // A malformed or unsupported anchor should not disable the whole fitting
+  // room. Generate from the available rack while clearly reporting relaxation.
+  const unanchored = run([]);
+  return {
+    looks: unanchored,
+    usedAnchorIds: [],
+    releasedAnchorIds: requested,
+    relaxed: unanchored.length > 0,
+  };
+}

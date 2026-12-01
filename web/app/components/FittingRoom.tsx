@@ -742,10 +742,24 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
           feedback: outfitFeedback,
         }),
       });
-      const data = await res.json();
+      const data = await res.json() as {
+        error?: string;
+        looks?: Look[];
+        usedAnchorIds?: string[];
+        releasedAnchorIds?: string[];
+        relaxed?: boolean;
+      };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       let looks: Look[] = data.looks ?? [];
-      if (!looks.length) throw new Error("No compatible outfits found. Try removing a conflicting piece.");
+      if (!looks.length) throw new Error("Your wardrobe needs at least one compatible top or dress and a matching bottom.");
+
+      const effectiveAnchorIds = Array.isArray(data.usedAnchorIds) ? data.usedAnchorIds : anchorIds;
+      const releasedAnchorIds = Array.isArray(data.releasedAnchorIds) ? data.releasedAnchorIds : [];
+      const availableItems = new Map([...catalog, ...userItems].map((item) => [item.id, item]));
+      const releasedTitles = releasedAnchorIds.map((id) => availableItems.get(id)?.title).filter((title): title is string => Boolean(title));
+      const recoveryWarning = data.relaxed && releasedAnchorIds.length
+        ? `Generated compatible outfits after releasing ${releasedTitles.length ? releasedTitles.join(", ") : `${releasedAnchorIds.length} conflicting selection${releasedAnchorIds.length === 1 ? "" : "s"}`}.`
+        : null;
 
       const stylist = await fetch("/api/stylist/rerank", {
         method: "POST",
@@ -753,7 +767,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         body: JSON.stringify({
           candidates: looks,
           wardrobeItems: userItems,
-          anchors: anchorIds,
+          anchors: effectiveAnchorIds,
           recentlyUsedItemIds,
           seed,
           preferences: effectivePreferences,
@@ -764,7 +778,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       if (stylist.ok && Array.isArray(styled.looks) && styled.looks.length) looks = styled.looks;
       const source = styled.source === "gemini" ? "gemini" : "deterministic";
       setStylistSource(source);
-      if (styled.warning) setStylistWarning(styled.warning);
+      const combinedWarning = [recoveryWarning, styled.warning].filter(Boolean).join(" ");
+      if (combinedWarning) setStylistWarning(combinedWarning);
 
       const top = looks[0]!;
       const recs = looks.slice(0, 3);
@@ -773,7 +788,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       setEquipped(top.items);
       setActiveItem(top.items[0] ?? null);
 
-      const anchorSet = new Set(anchorIds);
+      const anchorSet = new Set(effectiveAnchorIds);
       const newlyUsed = recs.flatMap((l) => l.items.map((it) => it.id)).filter((id) => !anchorSet.has(id));
       setRecentlyUsedItemIds((prev) => [...new Set([...newlyUsed, ...prev])].slice(0, 14));
 
@@ -791,9 +806,11 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
             ? "Expressive choice"
             : "Balanced choice";
       showToast(
-        styled.warning
-          ? `AI visual judge unavailable — deterministic engine ranked ${Math.min(3, looks.length)} looks`
-          : `${source === "gemini" ? "Gemini stylist" : "Outfit engine"} ranked ${Math.min(3, looks.length)} looks · ${modeLabel}`,
+        recoveryWarning
+          ? recoveryWarning
+          : styled.warning
+            ? `AI visual judge unavailable — deterministic engine ranked ${Math.min(3, looks.length)} looks`
+            : `${source === "gemini" ? "Gemini stylist" : "Outfit engine"} ranked ${Math.min(3, looks.length)} looks · ${modeLabel}`,
       );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

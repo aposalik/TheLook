@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent } from "@/lib/outfit-feedback";
-import { recommend, type Item, type StylePreferences } from "@/lib/recommend";
+import { recommend, recommendWithAnchorRecovery, type Item, type StylePreferences } from "@/lib/recommend";
 import { createClient } from "@/lib/supabase/server";
 import { loadLearningEvents } from "@/lib/studio/server-learning";
 
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     const seed = typeof body.seed === "number" && Number.isFinite(body.seed) ? body.seed : undefined;
     const feedback = normalizeOutfitFeedback(body.feedback);
     const learningEvents = await currentUserLearningEvents();
-    const looks = recommend(anchors, 3, {
+    const result = recommendWithAnchorRecovery(anchors, 3, {
       extraItems: wardrobeItems,
       recentlyUsedItemIds,
       seed,
@@ -52,7 +52,13 @@ export async function POST(req: NextRequest) {
       learningEvents,
       candidateLimit: 5,
     });
-    return NextResponse.json({ anchors, looks });
+    return NextResponse.json({
+      anchors,
+      looks: result.looks,
+      usedAnchorIds: result.usedAnchorIds,
+      releasedAnchorIds: result.releasedAnchorIds,
+      relaxed: result.relaxed,
+    });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 });
   }
