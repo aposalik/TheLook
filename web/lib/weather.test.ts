@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDayForecast } from "./weather";
+import { parseDayForecast, parseForecastDays } from "./weather";
 
 const response = (date: string) => ({
   utc_offset_seconds: 10_800,
@@ -20,4 +20,17 @@ test("today uses live conditions in the location's timezone", () => {
   assert.equal(parseDayForecast(response("2026-12-27"), now)?.condition, "Snow");
   assert.equal(parseDayForecast(response("2026-12-27"), now)?.tempCurrent, 4);
   assert.equal(parseDayForecast(response("2026-12-26"), now)?.tempCurrent, undefined);
+});
+
+test("a multi-day forecast skips days without data instead of reading them as 0 degrees", () => {
+  const days = parseForecastDays({
+    daily: {
+      time: ["2026-12-27", "2026-12-28"],
+      temperature_2m_max: [2.4, null as unknown as number],
+      temperature_2m_min: [-3.6, null as unknown as number],
+      weathercode: [85, null as unknown as number],
+    },
+  });
+  assert.deepEqual(days, [{ date: "2026-12-27", tempMin: -4, tempMax: 2, condition: "Snow showers", weatherCode: 85 }]);
+  assert.deepEqual(parseForecastDays({}), []);
 });

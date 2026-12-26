@@ -22,9 +22,12 @@ const WMO: Record<number, string> = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
   45: "Foggy", 48: "Icy fog",
   51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+  56: "Freezing drizzle", 57: "Freezing drizzle",
   61: "Light rain", 63: "Rain", 65: "Heavy rain",
-  71: "Light snow", 73: "Snow", 75: "Heavy snow",
+  66: "Freezing rain", 67: "Freezing rain",
+  71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains",
   80: "Rain showers", 81: "Rain showers", 82: "Heavy showers",
+  85: "Snow showers", 86: "Heavy snow showers",
   95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with hail",
 };
 
@@ -101,6 +104,24 @@ export function parseDayForecast(data: ForecastResponse, now = new Date()): DayF
     condition: WMO[code] ?? "Clear sky",
     weatherCode: code,
   };
+}
+
+/** Every forecast day, described by its daily outlook. Days Open-Meteo has not filled in yet are left out. */
+export function parseForecastDays(data: ForecastResponse): DayForecast[] {
+  const d = data.daily;
+  return (d?.time ?? []).flatMap((date, index) => {
+    const [tempMin, tempMax, weatherCode] = [d!.temperature_2m_min[index], d!.temperature_2m_max[index], d!.weathercode[index]];
+    if (typeof tempMin !== "number" || typeof tempMax !== "number" || typeof weatherCode !== "number") return [];
+    return [{ date, tempMin: Math.round(tempMin), tempMax: Math.round(tempMax), condition: WMO[weatherCode] ?? "Clear sky", weatherCode }];
+  });
+}
+
+/** The whole forecast window for one place in a single request. Throws when the service is unavailable. */
+export async function forecastDays(lat: number, lon: number): Promise<DayForecast[]> {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,weathercode&timezone=auto&forecast_days=${FORECAST_DAYS}`;
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Forecast request failed with ${res.status}`);
+  return parseForecastDays(await res.json() as ForecastResponse);
 }
 
 export async function forecast(lat: number, lon: number, date: string): Promise<DayForecast | null> {
