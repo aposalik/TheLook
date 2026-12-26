@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { AlertTriangle, CloudSun, MapPin, Pencil, Shirt, Trash2 } from "lucide-react";
 import { outfitWeatherWarnings } from "@/lib/outfit-weather";
-import { formatDate, planLookTitle, type PlannedOutfit } from "@/lib/planned-outfits";
+import { formatDate, localToday, planLookTitle, type PlannedOutfit } from "@/lib/planned-outfits";
 import type { Forecasts } from "./usePlannedOutfits";
 
 export function planWarnings(plan: PlannedOutfit, forecasts: Forecasts) {
@@ -12,13 +12,14 @@ export function planWarnings(plan: PlannedOutfit, forecasts: Forecasts) {
   return result?.status === "ready" ? outfitWeatherWarnings(plan.look.items, plan.look.roles, result.forecast) : [];
 }
 
-function weatherText(plan: PlannedOutfit, forecasts: Forecasts): string {
+function weatherText(plan: PlannedOutfit, forecasts: Forecasts): string | null {
+  const result = forecasts && forecasts !== "failed" ? forecasts[plan.id] : undefined;
+  if (result?.status === "ready") return `${result.forecast.condition}, ${result.forecast.tempMin}° to ${result.forecast.tempMax}°`;
+  if (plan.date < localToday()) return null;
   if (!plan.hasCoordinates) return "No forecast yet: the place could not be looked up. Edit and save to try again.";
   if (!forecasts) return "Checking the forecast…";
-  const result = forecasts === "failed" ? undefined : forecasts[plan.id];
   if (result?.status === "out_of_range") return "Forecast available closer to the date";
-  if (result?.status !== "ready") return "Forecast unavailable right now";
-  return `${result.forecast.condition}, ${result.forecast.tempMin}° to ${result.forecast.tempMax}°`;
+  return "Forecast unavailable right now";
 }
 
 export function LookThumb({ look, className }: { look: { image: string }; className: string }) {
@@ -39,6 +40,7 @@ export default function PlanCard({ plan, forecasts, removing, onEdit, onRemove }
   const [confirming, setConfirming] = useState(false);
   const removeRef = useRef<HTMLButtonElement>(null);
   const title = planLookTitle(plan.look);
+  const weather = weatherText(plan, forecasts);
   const name = `${title}, ${formatDate(plan.date, { day: "numeric", month: "long" })}`;
   return (
     <article className="min-w-0 rounded-xl border border-[#E8E3DB] bg-white p-3">
@@ -60,7 +62,7 @@ export default function PlanCard({ plan, forecasts, removing, onEdit, onRemove }
           {plan.locationLabel && (
             <div className="mt-1.5 space-y-1 text-[11px] text-[#6d665f]">
               <p className="flex gap-1.5"><MapPin aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" /><span className="min-w-0 break-words">{plan.locationLabel}</span></p>
-              <p className="flex gap-1.5"><CloudSun aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />{weatherText(plan, forecasts)}</p>
+              {weather && <p className="flex gap-1.5"><CloudSun aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />{weather}</p>}
             </div>
           )}
           {plan.notes && <p className="mt-1.5 whitespace-pre-line break-words text-[11px] text-[#6d665f]">{plan.notes}</p>}

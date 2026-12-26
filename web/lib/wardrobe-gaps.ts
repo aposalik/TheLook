@@ -2,6 +2,7 @@ import { GAP_PIECES, type GapColor, type GapKind, type GapPiece } from "./wardro
 import {
   canBeMidLayer,
   canBeOuterLayer,
+  canBeSoloTop,
   groupByOutfitRole,
   inferLegacyGarmentSemantics,
   inferPattern,
@@ -69,6 +70,8 @@ function seasonMask(item: Item): number {
 
 type Traits = {
   kind: GapKind | null;
+  /** Also worn on its own, as a sweater is: it still counts as a top in anything said about the wardrobe. */
+  soloTop: boolean;
   type: GarmentSemantics["garmentType"];
   rgb: [number, number, number];
   formality: number;
@@ -94,6 +97,7 @@ function traitsOf(item: Item): Traits {
   const inferred = !type || type === "other" || !item.semantics?.fabricWeight ? inferLegacyGarmentSemantics(item) : null;
   return {
     kind: kindOf(item),
+    soloTop: canBeSoloTop(item),
     type: type && type !== "other" ? type : inferred?.garmentType,
     rgb: parseRgb(item.color),
     formality: item.formality ?? 2,
@@ -102,6 +106,8 @@ function traitsOf(item: Item): Traits {
     seasons: seasonMask(item),
   };
 }
+
+const fills = (item: Traits, kind: GapKind) => item.kind === kind || (kind === "top" && item.soloTop);
 
 /** 0 = does a different job, 1 = the same garment. */
 function similarity(a: Traits, b: Traits): number {
@@ -243,7 +249,7 @@ const list = (values: string[], word: string) => values.join(", ").replace(/, ([
 type Coverage = { peers: number; seasons: string[]; dressier: boolean };
 
 function coverageGap(piece: GapPiece, own: Traits[]): Coverage {
-  const peers = own.filter((item) => item.kind === piece.kind);
+  const peers = own.filter((item) => fills(item, piece.kind));
   const covered = peers.reduce((mask, item) => mask | item.seasons, 0);
   const added = seasonMask(piece.item) & ~covered;
   const formality = piece.item.formality ?? 2;
@@ -256,7 +262,7 @@ function coverageGap(piece: GapPiece, own: Traits[]): Coverage {
 
 function explain(piece: GapPiece, coverage: Coverage, outfits: Outfit[], own: Traits[], traits: Map<string, Traits>, estimated: boolean): string[] {
   const { kind } = piece;
-  const owned = (other: GapKind) => own.filter((item) => item.kind === other).length;
+  const owned = (other: GapKind) => own.filter((item) => fills(item, other)).length;
   const reasons: string[] = [];
   if (coverage.peers === 0) {
     reasons.push(`You have no ${PLURAL[kind]} in your wardrobe yet.`);
@@ -268,10 +274,11 @@ function explain(piece: GapPiece, coverage: Coverage, outfits: Outfit[], own: Tr
     reasons.push(`Your ${count(owned("top"), "top")} share just ${count(coverage.peers, "bottom")}.`);
   }
   const partners = { top: new Set<string>(), bottom: new Set<string>(), dress: new Set<string>(), shoes: new Set<string>() };
-  for (const { items } of outfits) for (const item of items) {
-    const partner = item.category === "dress" ? "dress" : traits.get(item.id)!.kind;
-    if (partner && partner !== "layer" && partner !== kind) partners[partner].add(item.id);
-  }
+  for (const { items, roles } of outfits) items.forEach((item, index) => {
+    const role = roles[index]!;
+    const partner = role === "top" || role === "base" ? "top" : role === "bottom" || role === "dress" || role === "shoes" ? role : null;
+    if (partner && partner !== kind && !item.id.startsWith("gap:")) partners[partner].add(item.id);
+  });
   const pairs = (["top", "bottom", "dress", "shoes"] as const).flatMap((partner) => partners[partner].size ? [count(partners[partner].size, partner)] : []);
   if (pairs.length) reasons.push(`Goes with ${estimated ? "at least " : ""}${list(pairs, "and")} you own.`);
   return reasons.slice(0, 2);

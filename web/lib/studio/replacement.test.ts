@@ -127,13 +127,28 @@ test("prefers the outfit's palette and claims it only for garments that share it
 });
 
 test("request parsing accepts canvas ids and rejects malformed or inconsistent input", () => {
-  const node = { id: "studio-1-abc", itemId: "shoe_sneakers", role: "shoe" };
-  assert.deepEqual(parseReplacementRequest({ targetId: node.id, nodes: [{ ...node, item: { title: "spoofed" } }] }), { targetId: node.id, nodes: [node] });
+  const node = { id: "studio-1-abc", item: { ...sneakers, id: "shoe_sneakers" }, role: "shoe" };
+  assert.equal(parseReplacementRequest({ targetId: node.id, nodes: [node] })?.nodes[0]?.item.id, "shoe_sneakers");
   for (const invalid of [
     null, [], {}, { targetId: node.id, nodes: [] }, { targetId: "missing", nodes: [node] },
     { targetId: node.id, nodes: [node, node] }, { targetId: node.id, nodes: [{ ...node, role: "hat" }] },
-    { targetId: node.id, nodes: [{ ...node, itemId: "x".repeat(161) }] }, { targetId: node.id, nodes: [{ ...node, itemId: 7 }] },
-    { targetId: node.id, nodes: [null] },
+    { targetId: node.id, nodes: [{ ...node, item: { ...node.item, id: "x".repeat(161) } }] }, { targetId: node.id, nodes: [{ ...node, item: { ...node.item, id: 7 } }] },
+    { targetId: node.id, nodes: [null] }, { targetId: node.id, nodes: [{ ...node, item: undefined }] },
     { targetId: "n0", nodes: Array.from({ length: 13 }, (_, index) => ({ ...node, id: `n${index}` })) },
   ]) assert.equal(parseReplacementRequest(invalid), null, JSON.stringify(invalid));
+});
+
+test("a canvas garment keeps only well-formed fields and can still be ranked against", () => {
+  const messy = { ...jeans, image: "https://example.test/x", seasons: ["summer", 4], formality: "high", semantics: { garmentType: "nope", fabric: "denim" }, extra: 1 };
+  const parsed = parseReplacementRequest({
+    targetId: "a",
+    nodes: [{ id: "a", item: tee("gone"), role: "base" }, { id: "b", item: messy, role: "bottom" }],
+  })!;
+  const [, bottom] = parsed.nodes;
+  assert.equal(bottom!.item.image, "");
+  assert.deepEqual(bottom!.item.seasons, ["summer"]);
+  assert.equal(bottom!.item.formality, undefined);
+  assert.deepEqual(bottom!.item.semantics, { fabric: "denim" });
+  assert.equal("extra" in bottom!.item, false);
+  assert.ok(ids(rankReplacements(parsed.nodes, "a", [tee("other")])).includes("other"));
 });

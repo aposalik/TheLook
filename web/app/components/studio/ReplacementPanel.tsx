@@ -48,7 +48,7 @@ export default function ReplacementPanel({ nodes, target, localWardrobe, onPick,
   const [result, setResult] = useState<{ key: string; outcome: Outcome } | null>(null);
   const payload = JSON.stringify({
     targetId: target.id,
-    nodes: nodes.map((node) => ({ id: node.id, itemId: node.item.id, role: nodeRole(node) })),
+    nodes: nodes.map((node) => ({ id: node.id, item: { ...node.item, image: undefined }, role: nodeRole(node) })),
   });
   const requestKey = `${attempt}:${payload}`;
   const isLocal = localWardrobe !== null;

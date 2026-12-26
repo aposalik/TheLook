@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- signed private wardrobe URLs and transparent cutouts need native image loading */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -117,6 +117,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   const [splitPosition, setSplitPosition] = useState(DEFAULT_SPLIT_POSITION);
   const [replacingNodeId, setReplacingNodeId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Counts swaps, so feedback requested before one is not shown for the outfit after it. */
+  const swapCountRef = useRef(0);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -166,6 +168,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
       return;
     }
     setEditor((current) => replaceGarment(current, target.id, item));
+    swapCountRef.current += 1;
     // These described the garment that just left the outfit.
     setSplitInspectionNodeId(null);
     setAnalysis(null);
@@ -218,10 +221,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     const document = persistence.currentSnapshot;
     if (!document || !persistence.lookId) { showToast("Save this outfit to Looks before requesting a visual critique."); return; }
     setCritiquing(true);
+    const swapCount = swapCountRef.current;
     try {
       const response = await fetch(`/api/studio/looks/${persistence.lookId}/critique`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ document }) });
       if (!response.ok) throw new Error("Visual critique failed.");
       const result = await response.json() as { deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string };
+      if (swapCount !== swapCountRef.current) { showToast("The outfit changed during the critique. Request a new one."); return; }
       setAnalysis(result.deterministic); setCritique(result.critique); setCritiqueWarning(result.warning ?? null);
       showToast(result.critique ? "Gemini visual critique complete." : result.warning ?? "Deterministic analysis is ready.");
     } finally { setCritiquing(false); }
@@ -237,11 +242,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
       return;
     }
     setSavingLook(true);
+    const swapCount = swapCountRef.current;
     try {
       const blob = await exportStudioPreview(editor.present.nodes);
       const previewDataUrl = await blobToDataUrl(blob);
       const result = await persistence.saveToLooks(previewDataUrl);
-      setAnalysis(analyzeManualLook(result.document));
+      if (swapCount === swapCountRef.current) setAnalysis(analyzeManualLook(result.document));
       showToast(result.previewUploaded ? "Saved to Looks with a private preview." : "Look saved; preview upload can be retried later.");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not save this Look.");

@@ -30,15 +30,21 @@ function zoneOf(item: Item, role: string | undefined): Piece["zone"] {
   return place === "accessory" ? "accessory" : "upper";
 }
 
+const FAUX_SUEDE = /\b(faux|vegan|imitation|micro)[ -]?suede|suede[ -](look|effect|like)/i;
+
 function describe(item: Item, role: string | undefined): Piece {
   const analysed = item.semantics && item.semantics.inferenceConfidence !== "low" ? item.semantics : {};
   const inferred = inferLegacyGarmentSemantics(item);
+  const type = analysed.garmentType && analysed.garmentType !== "other" ? analysed.garmentType : inferred.garmentType;
+  const fabric = analysed.fabric ?? inferred.fabric;
+  const text = `${item.title ?? ""} ${item.subcategory ?? ""} ${item.description ?? ""} ${item.material ?? ""}`;
   return {
     item,
     title: item.title || "This piece",
     zone: zoneOf(item, role),
-    type: analysed.garmentType && analysed.garmentType !== "other" ? analysed.garmentType : inferred.garmentType,
-    fabric: analysed.fabric ?? inferred.fabric,
+    // The text fallback finds "coat" in "waistcoat" and "suede" in "faux suede".
+    type: type === "coat" && /waistcoat/i.test(text) ? "other" : type,
+    fabric: fabric === "suede" && FAUX_SUEDE.test(text) ? "synthetic" : fabric,
     weight: analysed.fabricWeight,
     outer: role === "outer" || (!role && item.layer === "outer"),
   };

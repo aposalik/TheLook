@@ -87,8 +87,8 @@ function Gaps({ gaps }: { gaps: GapsResponse }) {
   if (!gaps.suggestions.length) {
     return (
       <div className="mx-auto max-w-md py-14 text-center">
-        <h3 className="text-sm font-semibold">No clear gaps</h3>
-        <p className="mt-1 text-sm text-[#5F4C34]">None of the common garment types we check would add new outfits beyond what you already own.</p>
+        <h3 className="text-sm font-semibold">No strong suggestion right now</h3>
+        <p className="mt-1 text-sm text-[#5F4C34]">Of the common garment types we check, none would add a strong new outfit without closely repeating something you own.</p>
       </div>
     );
   }
@@ -99,7 +99,7 @@ function Gaps({ gaps }: { gaps: GapsResponse }) {
         {gaps.suggestions.map((suggestion, index) => <SuggestionCard key={suggestion.id} suggestion={suggestion} rank={index + 1} />)}
       </ol>
       <p className="mt-5 text-xs leading-relaxed text-[#8A8480]">
-        How this works: we add one imaginary garment at a time to {gaps.truncated ? "your most recent 2,000 garments" : "your wardrobe"} and count the complete outfits, shoes included, that pass the same style rules as your recommendations.
+        How this works: we add one imaginary garment at a time to {gaps.truncated ? "your most recent 2,000 garments" : "your wardrobe"} and count the complete outfits, shoes included, that suit one season, break none of our style rules and score well as a match.
         The order also favours pieces unlike those you own, and brand-new outfits over extra layers. Each count is for adding that piece alone. These are garment types, not products.
       </p>
     </>

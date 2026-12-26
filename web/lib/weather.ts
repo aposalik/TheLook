@@ -31,6 +31,7 @@ const WMO: Record<number, string> = {
   95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with hail",
 };
 
+/** `null` means the place does not exist. Throws when the service could not answer, which says nothing about the place. */
 export async function geocode(location: string): Promise<GeoResult | null> {
   const cleaned = location.trim();
   if (!cleaned) return null;
@@ -38,10 +39,14 @@ export async function geocode(location: string): Promise<GeoResult | null> {
   const queries = parts.length > 1 ? [parts[0]!, cleaned] : [cleaned];
   const countryHint = parts.length > 1 ? parts[parts.length - 1]!.toLowerCase() : null;
 
+  let failed = false;
   for (const query of queries) {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=en&format=json`;
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    if (!res.ok) continue;
+    if (!res.ok) {
+      failed = true;
+      continue;
+    }
     const data = await res.json() as {
       results?: Array<{ name: string; latitude: number; longitude: number; country?: string; country_code?: string }>;
     };
@@ -61,6 +66,7 @@ export async function geocode(location: string): Promise<GeoResult | null> {
       country: matched.country ?? "",
     };
   }
+  if (failed) throw new Error("Place lookup is unavailable right now. Please try again.");
   return null;
 }
 
@@ -96,10 +102,11 @@ export function parseDayForecast(data: ForecastResponse, now = new Date()): DayF
   const localToday = new Date(now.getTime() + (data.utc_offset_seconds ?? 0) * 1000).toISOString().slice(0, 10);
   const current = d.time[0] === localToday ? data.current : undefined;
   const code = current?.weather_code ?? d.weathercode[0] ?? 0;
+  if (typeof d.temperature_2m_min[0] !== "number" || typeof d.temperature_2m_max[0] !== "number") return null;
   return {
     date: d.time[0]!,
-    tempMin: Math.round(d.temperature_2m_min[0]!),
-    tempMax: Math.round(d.temperature_2m_max[0]!),
+    tempMin: Math.round(d.temperature_2m_min[0]),
+    tempMax: Math.round(d.temperature_2m_max[0]),
     tempCurrent: typeof current?.temperature_2m === "number" ? Math.round(current.temperature_2m) : undefined,
     condition: WMO[code] ?? "Clear sky",
     weatherCode: code,

@@ -95,12 +95,13 @@ export default function PlanForm({ looks, plan, initialDate, initialLookId, onCa
         if (event.key !== "Escape") return;
         // PanelFrame closes the whole calendar on Escape; here it should only leave the form.
         event.nativeEvent.stopImmediatePropagation();
-        onCancel();
+        // Leaving mid-save would let the save finish into whichever form is open by then.
+        if (!saving) onCancel();
       }}
       className="space-y-4"
     >
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onCancel} aria-label="Back to calendar" className="grid h-9 w-9 place-items-center rounded-xl border border-[#E8E3DB] hover:border-[#C4A882]"><ArrowLeft aria-hidden="true" className="h-4 w-4" /></button>
+        <button type="button" disabled={saving} onClick={onCancel} aria-label="Back to calendar" className="grid h-9 w-9 place-items-center rounded-xl border border-[#E8E3DB] hover:border-[#C4A882] disabled:opacity-60"><ArrowLeft aria-hidden="true" className="h-4 w-4" /></button>
         <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">{plan ? "Edit plan" : "Plan an outfit"}</h3>
       </div>
       <LookPicker looks={pickable} value={lookId} onChange={setLookId} />
@@ -126,7 +127,7 @@ export default function PlanForm({ looks, plan, initialDate, initialLookId, onCa
       <Field label="Notes"><textarea rows={3} value={notes} maxLength={MAX_STUDIO_NOTES_LENGTH} onChange={(event) => setNotes(event.target.value)} className={`py-2.5 ${FIELD}`} /></Field>
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{error}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="h-10 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-4 text-xs font-semibold text-[#5F4C34] hover:border-[#B99B70]">Cancel</button>
+        <button type="button" disabled={saving} onClick={onCancel} className="h-10 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-4 text-xs font-semibold text-[#5F4C34] hover:border-[#B99B70] disabled:opacity-60">Cancel</button>
         <button type="submit" disabled={saving} className="h-10 rounded-xl bg-[#1A1A1A] px-4 text-xs font-semibold text-white disabled:opacity-60">{saving ? "Saving…" : plan ? "Save changes" : "Add to calendar"}</button>
       </div>
     </form>

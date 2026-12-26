@@ -155,3 +155,12 @@ test("a 2,000-garment wardrobe stays within the evaluation budget", () => {
   assert.ok(suggestions.length > 0);
   assert.ok(suggestions.reduce((sum, entry) => sum + entry.newOutfits, 0) <= GAP_EVALUATION_BUDGET);
 });
+
+test("a wardrobe of sweaters is never told it has no tops", () => {
+  const wardrobe = own("crewneck-sweater", "crewneck-sweater:1", "straight-jeans", "minimal-sneakers");
+  const suggestions = ranked(findWardrobeGaps(wardrobe));
+  assert.ok(suggestions.length);
+  for (const { reasons } of suggestions) assert.ok(!reasons.some((reason) => reason.includes("no tops")), reasons.join(" "));
+  const bottom = suggestions.find((entry) => entry.kind === "bottom");
+  assert.ok(bottom?.reasons.some((reason) => /2 tops/.test(reason)), JSON.stringify(suggestions.map((entry) => [entry.id, entry.reasons])));
+});

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCatalog, type Item } from "@/lib/recommend";
-import { UUID_RE } from "@/lib/studio/document";
 import {
   parseReplacementRequest,
   rankReplacements,
@@ -8,7 +7,6 @@ import {
   type ReplacementResponse,
 } from "@/lib/studio/replacement";
 import { createClient } from "@/lib/supabase/server";
-import { wardrobeFeedRowToItem, WARDROBE_FEED_COLUMNS, type WardrobeFeedRow } from "@/lib/wardrobe-feed";
 import { loadFullWardrobe, signWardrobeItems } from "@/lib/wardrobe-load";
 
 export const runtime = "nodejs";
@@ -36,26 +34,8 @@ export async function POST(request: NextRequest) {
     const itemsById = new Map<string, Item>(getCatalog().map((item) => [item.id, { ...item, source: "catalog" }]));
     for (const item of wardrobe.items) itemsById.set(item.id, item);
 
-    // Beyond the load limit a garment can be owned yet absent from the loaded set.
-    const unloaded = wardrobe.truncated
-      ? [...new Set(input.nodes.map((node) => node.itemId))].filter((id) => UUID_RE.test(id) && !itemsById.has(id))
-      : [];
-    if (unloaded.length) {
-      const { data, error } = await supabase
-        .from("wardrobe_items")
-        .select(WARDROBE_FEED_COLUMNS)
-        .eq("user_id", auth.user.id)
-        .in("id", unloaded);
-      if (error) throw new Error(`Could not load canvas garments: ${error.message}`);
-      for (const row of (data ?? []) as unknown as WardrobeFeedRow[]) itemsById.set(row.id, wardrobeFeedRowToItem(row, ""));
-    }
-
-    const garments: ReplacementGarment[] = [];
-    for (const node of input.nodes) {
-      const item = itemsById.get(node.itemId);
-      if (!item) return fail("A garment on this canvas is not in your saved wardrobe. Remove it and try again.", 400);
-      garments.push({ id: node.id, item, role: node.role });
-    }
+    // A garment deleted from the wardrobe, or beyond the load limit, can still be on the canvas: use the canvas's copy.
+    const garments: ReplacementGarment[] = input.nodes.map(({ id, item, role }) => ({ id, item: itemsById.get(item.id) ?? item, role }));
 
     const ranking = rankReplacements(garments, input.targetId, wardrobe.items);
     const signed = new Map((await signWardrobeItems(ranking.candidates.map((candidate) => candidate.item), wardrobe.storagePaths)).map((item) => [item.id, item]));

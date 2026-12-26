@@ -5,6 +5,7 @@ import {
   canBeSoloTop,
   isLoudUnEchoedShoe,
   type Item,
+  normalizeGarmentSemantics,
   validateOutfitCandidate,
 } from "../recommend";
 import { formalityScore, studioOutfitCandidate, violationMessages } from "./analysis";
@@ -29,11 +30,43 @@ export type ReplacementResponse = ReplacementRanking & { wardrobeCount: number; 
 
 export type ReplacementRequest = {
   targetId: string;
-  nodes: { id: string; itemId: string; role: StudioWearingRole }[];
+  /** `item` is the canvas's own copy of the garment, for one that has since left the wardrobe. */
+  nodes: { id: string; item: Item; role: StudioWearingRole }[];
 };
 
 function isId(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= MAX_ID_LENGTH;
+}
+
+const text = (value: unknown, limit = 200) => typeof value === "string" ? value.slice(0, limit) : undefined;
+const texts = (value: unknown) => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && entry.length <= 80).slice(0, 24) : undefined;
+
+/** Sent by the browser, so only fields the ranking reads are kept, each checked. */
+function parseCanvasItem(value: unknown): Item | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const slot = text(raw.slot, 40);
+  if (!isId(raw.id) || !slot) return null;
+  return {
+    id: raw.id,
+    slot,
+    slots: texts(raw.slots),
+    title: text(raw.title) ?? "",
+    color: text(raw.color, 20) ?? "",
+    palette: text(raw.palette, 40) ?? "neutral",
+    image: "",
+    category: text(raw.category, 40),
+    layer: text(raw.layer, 40) ?? null,
+    formality: typeof raw.formality === "number" && Number.isFinite(raw.formality) ? raw.formality : undefined,
+    fit: text(raw.fit, 40),
+    color_role: text(raw.color_role, 40),
+    subcategory: text(raw.subcategory),
+    seasons: texts(raw.seasons),
+    styles: texts(raw.styles),
+    material: text(raw.material),
+    description: text(raw.description, 1000),
+    semantics: normalizeGarmentSemantics(raw.semantics),
+  };
 }
 
 export function parseReplacementRequest(value: unknown): ReplacementRequest | null {
@@ -43,9 +76,10 @@ export function parseReplacementRequest(value: unknown): ReplacementRequest | nu
   const parsed: ReplacementRequest["nodes"] = [];
   for (const node of nodes) {
     if (!node || typeof node !== "object") return null;
-    const { id, itemId, role } = node as Record<string, unknown>;
-    if (!isId(id) || !isId(itemId) || !STUDIO_WEARING_ROLES.includes(role as StudioWearingRole)) return null;
-    parsed.push({ id, itemId, role: role as StudioWearingRole });
+    const { id, item: rawItem, role } = node as Record<string, unknown>;
+    const item = parseCanvasItem(rawItem);
+    if (!isId(id) || !item || !STUDIO_WEARING_ROLES.includes(role as StudioWearingRole)) return null;
+    parsed.push({ id, item, role: role as StudioWearingRole });
   }
   const ids = new Set(parsed.map((node) => node.id));
   if (ids.size !== parsed.length || !ids.has(targetId)) return null;

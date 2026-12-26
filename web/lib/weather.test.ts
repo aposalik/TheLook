@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDayForecast, parseForecastDays } from "./weather";
+import { geocode, parseDayForecast, parseForecastDays } from "./weather";
 
 const response = (date: string) => ({
   utc_offset_seconds: 10_800,
@@ -33,4 +33,23 @@ test("a multi-day forecast skips days without data instead of reading them as 0 
   });
   assert.deepEqual(days, [{ date: "2026-12-27", tempMin: -4, tempMax: 2, condition: "Snow showers", weatherCode: 85 }]);
   assert.deepEqual(parseForecastDays({}), []);
+});
+
+test("a day without temperatures has no forecast", () => {
+  const empty = response("2026-12-30");
+  empty.daily.temperature_2m_max = [null as unknown as number];
+  assert.equal(parseDayForecast(empty, now), null);
+});
+
+test("geocoding tells an outage apart from an unknown place", async (t) => {
+  const found = { results: [{ name: "Paris", latitude: 48.85, longitude: 2.35, country: "France" }] };
+  const answers = (...replies: Response[]) => t.mock.method(globalThis, "fetch", async () => replies.shift()!);
+  answers(new Response("", { status: 503 }));
+  await assert.rejects(geocode("Paris"));
+  answers(Response.json({}), new Response("", { status: 429 }));
+  await assert.rejects(geocode("Paris, France"));
+  answers(Response.json({}));
+  assert.equal(await geocode("Nowhere"), null);
+  answers(new Response("", { status: 503 }), Response.json(found));
+  assert.equal((await geocode("Paris, France"))?.name, "Paris");
 });

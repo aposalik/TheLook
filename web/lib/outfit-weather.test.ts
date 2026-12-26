@@ -61,3 +61,10 @@ test("a hot day flags heavy layers but trusts an analysed light fabric", () => {
   assert.deepEqual(kinds([tee, garment("Linen Blazer", "upper", { layer: "outer" })], ["base", "outer"], 32), []);
   assert.deepEqual(kinds([tee, garment("Heavy Denim Jeans", "bottom", { semantics: { garmentType: "jeans", fabricWeight: "heavy" } })], ["top", "bottom"], 32), []);
 });
+
+test("a waistcoat is not a coat and faux suede is not suede", () => {
+  const waistcoat = garment("Cotton Waistcoat", "upper", { semantics: { garmentType: "other", fabricWeight: "medium" } });
+  assert.deepEqual(kinds([tee, waistcoat], ["base", "mid"], 30), []);
+  assert.deepEqual(kinds([garment("Faux Suede Jacket", "upper", { layer: "outer" })], ["outer"], 15, 63), []);
+  assert.deepEqual(kinds([garment("Suede Jacket", "upper", { layer: "outer" })], ["outer"], 15, 63), ["wet"]);
+});
