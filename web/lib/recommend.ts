@@ -574,6 +574,25 @@ function diversifySlotSample(
   return chosen;
 }
 
+export function withInferredUpperSlots(item: Item): Item {
+  return item.category === "upper" && (!item.slots || item.slots.length <= 1)
+    ? { ...item, slots: inferSmartUpperSlots(item) }
+    : item;
+}
+
+export function groupByOutfitRole(items: Item[]): RollingRack["byRole"] {
+  return {
+    bases: items.filter((i) => canBeBaseLayer(i)),
+    solo: items.filter((i) => canBeSoloTop(i)),
+    mids: items.filter((i) => canBeMidLayer(i)),
+    outers: items.filter((i) => canBeOuterLayer(i)),
+    bottoms: items.filter((i) => i.category === "bottom" || hasSlot(i, "bottom")),
+    dresses: items.filter((i) => i.category === "dress" || hasSlot(i, "dress")),
+    shoes: items.filter((i) => i.category === "shoe" || hasSlot(i, "shoe")),
+    accessories: items.filter((i) => i.category === "accessory" || hasSlot(i, "accessory")),
+  };
+}
+
 export function buildRollingRack(options: RollingRackOptions = {}): RollingRack {
   const prefs = options.preferences ?? {};
   const feedback = options.feedback ?? [];
@@ -581,11 +600,7 @@ export function buildRollingRack(options: RollingRackOptions = {}): RollingRack 
   const rawPool = [
     ...baseItems,
     ...(options.extraItems ?? []).filter((item, index, values) => values.findIndex((v) => v.id === item.id) === index),
-  ].map((item) =>
-    item.category === "upper" && (!item.slots || item.slots.length <= 1)
-      ? { ...item, slots: inferSmartUpperSlots(item) }
-      : item,
-  );
+  ].map(withInferredUpperSlots);
 
   const anchorIds = (options.anchorIds ?? []).filter(Boolean);
   const anchorSet = new Set(anchorIds);
@@ -639,16 +654,7 @@ export function buildRollingRack(options: RollingRackOptions = {}): RollingRack 
   const items = [...rackMap.values()];
   return {
     items,
-    byRole: {
-      bases: items.filter((i) => canBeBaseLayer(i)),
-      solo: items.filter((i) => canBeSoloTop(i)),
-      mids: items.filter((i) => canBeMidLayer(i)),
-      outers: items.filter((i) => canBeOuterLayer(i)),
-      bottoms: items.filter((i) => i.category === "bottom" || hasSlot(i, "bottom")),
-      dresses: items.filter((i) => i.category === "dress" || hasSlot(i, "dress")),
-      shoes: items.filter((i) => i.category === "shoe" || hasSlot(i, "shoe")),
-      accessories: items.filter((i) => i.category === "accessory" || hasSlot(i, "accessory")),
-    },
+    byRole: groupByOutfitRole(items),
   };
 }
 
@@ -863,17 +869,14 @@ export function stampOutfitRolesOnItems(items: Item[], roles: string[]): Item[] 
   });
 }
 
-function buildPrunedRackCandidates(
-  rack: RollingRack,
-  coreAnchors: string[],
-  prefs: StylePreferences,
-  feedback: OutfitFeedbackEvent[],
-): Look[] {
-  const { bases, solo, mids, outers, bottoms, dresses, shoes } = rack.byRole;
+export type OutfitTemplate = { name: string; roles: string[]; pools: Array<Array<Item | null>> };
+
+export function outfitTemplates(byRole: RollingRack["byRole"]): OutfitTemplate[] {
+  const { bases, solo, mids, outers, bottoms, dresses, shoes } = byRole;
   const shoePool = shoes.length ? shoes : [null];
   const baseOrMidForOuter = [...bases, ...mids.filter((m) => !bases.some((b) => b.id === m.id))];
 
-  const templates: Array<{ name: string; roles: string[]; pools: Array<Array<Item | null>> }> = [
+  return [
     ...(bases.length && mids.length && outers.length && bottoms.length
       ? [{ name: "Three layer", roles: ["base", "overshirt", "outer", "bottom", ...(shoes.length ? ["shoes"] : [])], pools: [bases, mids, outers, bottoms, ...(shoes.length ? [shoePool] : [])] }]
       : []),
@@ -890,7 +893,56 @@ function buildPrunedRackCandidates(
       ? [{ name: "Dress", roles: ["dress", ...(shoes.length ? ["shoes"] : [])], pools: [dresses, ...(shoes.length ? [shoePool] : [])] }]
       : []),
   ];
+}
 
+/** Deterministic quality score for a combination that already passed validateOutfitCandidate. */
+export function scoreOutfitCandidate(
+  formula: string,
+  items: Item[],
+  prefs: StylePreferences = {},
+  feedback: OutfitFeedbackEvent[] = [],
+): OutfitScoreBreakdown {
+  const shoe = items.find((i) => i.category === "shoe" || hasSlot(i, "shoe"));
+  const core = items.filter((i) => i.id !== shoe?.id);
+  const loudShoePenalty = shoe && isLoudUnEchoedShoe(shoe, core) ? 0.16 : 0;
+  const fs = items.map((i) => i.formality ?? 2);
+  const formSpread = fs.length ? Math.max(...fs) - Math.min(...fs) : 0;
+  let weatherLayerBonus = 0;
+  if (prefs.weather) {
+    const avgTemp = typeof prefs.weather.tempCurrent === "number"
+      ? prefs.weather.tempCurrent
+      : (prefs.weather.tempMin + prefs.weather.tempMax) / 2;
+    const isLayeredFormula = formula === "Three layer" || formula === "With layer" || formula === "Layered";
+    if (avgTemp <= 15) {
+      weatherLayerBonus = formula === "Three layer" ? 0.08 : isLayeredFormula ? 0.06 : -0.05;
+    } else if (avgTemp >= 24) {
+      weatherLayerBonus = formula === "Simple" || formula === "Dress" ? 0.07 : -0.08;
+    } else {
+      weatherLayerBonus = isLayeredFormula ? 0.04 : 0.02;
+    }
+  }
+  const formScore = clamp01(1 - formSpread * 0.12);
+  const palScore = clamp01(0.88 - loudShoePenalty);
+  return buildScoreBreakdownFromVisuals(
+    {
+      palette: palScore,
+      silhouette: 0.88,
+      layering: clamp01(0.86 + weatherLayerBonus),
+      occasion: formScore,
+    },
+    items,
+    prefs,
+    feedback,
+  );
+}
+
+function buildPrunedRackCandidates(
+  rack: RollingRack,
+  coreAnchors: string[],
+  prefs: StylePreferences,
+  feedback: OutfitFeedbackEvent[],
+): Look[] {
+  const templates = outfitTemplates(rack.byRole);
   const built: Look[] = [];
   const BEAM_WIDTH = 28;
 
@@ -924,38 +976,7 @@ function buildPrunedRackCandidates(
       if (coreAnchors.some((id) => !combo.some((it) => it.id === id))) continue;
       if (!validateOutfitCandidate(tpl.name, combo, tpl.roles).valid) continue;
 
-      const shoe = combo.find((i) => i.category === "shoe" || hasSlot(i, "shoe"));
-      const core = combo.filter((i) => i.id !== shoe?.id);
-      const loudShoePenalty = shoe && isLoudUnEchoedShoe(shoe, core) ? 0.16 : 0;
-      const fs = combo.map((i) => i.formality ?? 2);
-      const formSpread = fs.length ? Math.max(...fs) - Math.min(...fs) : 0;
-      let weatherLayerBonus = 0;
-      if (prefs.weather) {
-        const avgTemp = typeof prefs.weather.tempCurrent === "number"
-          ? prefs.weather.tempCurrent
-          : (prefs.weather.tempMin + prefs.weather.tempMax) / 2;
-        const isLayeredFormula = tpl.name === "Three layer" || tpl.name === "With layer" || tpl.name === "Layered";
-        if (avgTemp <= 15) {
-          weatherLayerBonus = tpl.name === "Three layer" ? 0.08 : isLayeredFormula ? 0.06 : -0.05;
-        } else if (avgTemp >= 24) {
-          weatherLayerBonus = tpl.name === "Simple" || tpl.name === "Dress" ? 0.07 : -0.08;
-        } else {
-          weatherLayerBonus = isLayeredFormula ? 0.04 : 0.02;
-        }
-      }
-      const formScore = clamp01(1 - formSpread * 0.12);
-      const palScore = clamp01(0.88 - loudShoePenalty);
-      const scoreBreakdown = buildScoreBreakdownFromVisuals(
-        {
-          palette: palScore,
-          silhouette: 0.88,
-          layering: clamp01(0.86 + weatherLayerBonus),
-          occasion: formScore,
-        },
-        combo,
-        prefs,
-        feedback,
-      );
+      const scoreBreakdown = scoreOutfitCandidate(tpl.name, combo, prefs, feedback);
       const reason = buildReason(tpl.name, combo, tpl.roles, prefs);
       const archetype = inferArchetype(tpl.name, combo, prefs);
       const stampedItems = stampOutfitRolesOnItems(combo, tpl.roles);
