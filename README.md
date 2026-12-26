@@ -210,16 +210,17 @@ sequenceDiagram
 
 ## Planning & Sharing
 
-None of these features call Gemini or YouCam. Public links and the calendar need a permanent account.
+None of these features call Gemini or YouCam. Public links and the calendar need a permanent account. Share images do not.
 
 | Feature | What it does | How it works |
 | :--- | :--- | :--- |
+| **Share images** | A picture of a Manual Outfit or a try-on for social media, in three designs and two sizes: 9:16 (stories, TikTok) and 4:5 (feed). Every image carries the TheLook logo. | `lib/share-card.ts` works out the layout as plain data, and `lib/share-card-render.ts` draws it on a canvas in the browser. The phone's share menu opens where the browser supports it. Download always works. |
 | **Public links** | A read-only page for one Manual Outfit, with an optional expiry. The owner can stop it at any time. | Publishing freezes a copy of the outfit and its picture. Only a SHA-256 hash of the link's random token is stored. Wrong, expired, and stopped links return the same `404`. |
 | **Smart replacement** | Ranked alternatives for one garment in Outfit Studio. | The rest of the outfit stays fixed, and every candidate must pass the layering grammar before it is ranked on colour, formality, and other signals. A swap is one undo step. |
 | **Outfit calendar** | Plans saved Looks by day with occasion, location, notes, and packing tags. Exports `.ics`. | Dates are plain calendar days, not timestamps. Open-Meteo forecasts appear when the day is within range. |
 | **Wardrobe gaps** | The garment types that would open up the most new outfits. | Tries a neutral example of each type with the owned garments and counts the new valid outfits. It suggests types, never products. |
 
-Shared copies do not follow later edits to the original. Try-on renders and body photos cannot be shared.
+Public links do not follow later edits to the original, and never show try-on renders or body photos. Share images can include a try-on, because they are made on the user's device and never uploaded. TheLook cannot take back an image after it is posted.
 
 ---
 

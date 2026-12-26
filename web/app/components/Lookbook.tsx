@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- private signed previews use runtime URLs */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarPlus, Link2, Pencil, Shirt, Trash2, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Pencil, Share2, Shirt, Trash2, X, type LucideIcon } from "lucide-react";
 import type { Item } from "@/lib/recommend";
 
 export type SavedLook = {
@@ -124,8 +124,7 @@ export default function Lookbook({
                   <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
                   <div className="mt-1.5 flex gap-1.5">
                     {onPlan && <LookAction label="Plan" icon={CalendarPlus} onClick={() => onPlan(look)} />}
-                    {/* Fitting Room Looks are photos of the user, so only Manual Outfits can leave the account. */}
-                    {onShare && look.origin === "manual" && <LookAction label="Share" icon={Link2} onClick={() => onShare(look)} />}
+                    {onShare && <LookAction label="Share" icon={Share2} onClick={() => onShare(look)} />}
                   </div>
                 </article>
               ))}

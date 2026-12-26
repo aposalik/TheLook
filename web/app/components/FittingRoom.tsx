@@ -49,6 +49,7 @@ type FittingRoomProps = {
   onLocationPromptToggle: (enabled: boolean) => void;
   onEditInStudio: (look: Look) => void;
   onExportAvailabilityChange?: (available: boolean, busy: boolean) => void;
+  onShareLook?: (look: SavedLook) => void;
 };
 
 function userKey(base: string, userId: string) {
@@ -118,6 +119,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   onLocationPromptToggle,
   onEditInStudio,
   onExportAvailabilityChange,
+  onShareLook,
 }, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const prevUserIdRef = useRef<string | null>(null);
@@ -977,18 +979,15 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   // ---- lookbook: save/review outfits, persisted ----
   const lookItems = () => (equipped.length ? equipped : currentLook?.items ?? []);
 
-  function saveLook() {
+  /** The rendered outfit on the stage as a Look, or null when nothing has been rendered. */
+  function renderedLook(): SavedLookFeedItem | null {
     const image = tryOnResult ?? mockPreview?.garment;
     const items = lookItems();
-    if (!image || !items.length) { showToast("Render a look first"); return; }
-    const currentRenderPath = tryOnRenderPath;
-    const roles = currentLook?.items.length === items.length
-      ? currentLook.roles
-      : items.map((item) => item.slot);
-    const look: SavedLookFeedItem = {
+    if (!image || !items.length) return null;
+    return {
       id: crypto.randomUUID(),
       image,
-      renderPath: currentRenderPath,
+      renderPath: tryOnRenderPath,
       previewPath: null,
       outfitDocumentId: null,
       origin: "generated",
@@ -996,10 +995,21 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       stylistTitle: currentLook?.stylistTitle ?? null,
       cohesion: currentLook?.cohesion ?? null,
       items,
-      roles,
+      roles: currentLook?.items.length === items.length ? currentLook.roles : items.map((item) => item.slot),
       hardValid: true,
       createdAt: Date.now(),
     };
+  }
+
+  function shareLook() {
+    const look = renderedLook();
+    if (look) onShareLook?.(look);
+    else showToast("Render a look first");
+  }
+
+  function saveLook() {
+    const look = renderedLook();
+    if (!look) { showToast("Render a look first"); return; }
     savedLooksFeed.mutate((current) => [look, ...current.filter((entry) => entry.id !== look.id)]);
     showToast("Saved to your lookbook");
     void (async () => {
@@ -1009,18 +1019,18 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             id: look.id,
-            renderPath: currentRenderPath,
+            renderPath: look.renderPath,
             formula: currentLook?.formula ?? "custom",
             stylistTitle: currentLook?.stylistTitle,
             cohesion: currentLook?.cohesion,
             reason: currentLook?.aiReason,
-            items,
-            roles,
+            items: look.items,
+            roles: look.roles,
           }),
         });
         const body = await response.json().catch(() => ({})) as { error?: string; renderPath?: string | null };
         if (!response.ok) throw new Error(body.error ?? `Save failed (${response.status}).`);
-        if (body.renderPath && body.renderPath !== currentRenderPath) {
+        if (body.renderPath && body.renderPath !== look.renderPath) {
           savedLooksFeed.mutate((current) => current.map((entry) => entry.id === look.id ? { ...entry, renderPath: body.renderPath ?? null } : entry));
         }
       } catch (error) {
@@ -1131,6 +1141,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
             onNextAvatar={() => cycleAvatar(1)}
             onSaveLook={saveLook}
             onOpenLook={openCurrentLook}
+            onShareLook={onShareLook && shareLook}
           />
           <WearingPanel
             equipped={equipped}

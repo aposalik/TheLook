@@ -200,6 +200,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
           onLocationPromptToggle={setLocationPromptEnabled}
           onEditInStudio={openLookInStudio}
           onExportAvailabilityChange={updateFittingExport}
+          onShareLook={setSharingLook}
         />
       </section>
       <section hidden={mode !== "studio"} aria-hidden={mode !== "studio"}>
