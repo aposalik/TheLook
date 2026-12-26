@@ -15,7 +15,7 @@ test("workspace modes map to client-side history URLs", () => {
 });
 
 test("only known workspace tools open from a URL parameter", () => {
-  assert.equal(workspaceToolFromParam("boards"), "boards");
+  assert.equal(workspaceToolFromParam("calendar"), "calendar");
   assert.equal(workspaceToolFromParam("admin"), null);
   assert.equal(workspaceToolFromParam(null), null);
 });

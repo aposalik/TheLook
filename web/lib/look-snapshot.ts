@@ -2,7 +2,7 @@ import type { SavedLookItemRow } from "./saved-looks-feed";
 
 /**
  * A frozen, allowlisted copy of a Look that may be shown outside the owner's account
- * (public links and boards). Fields are copied one by one so a new private field on
+ * (public links). Fields are copied one by one so a new private field on
  * Item can never leak: no ids, notes, dates, source URLs, storage paths or image URLs.
  */
 export type LookSnapshot = {

@@ -208,9 +208,9 @@ sequenceDiagram
 
 ---
 
-## Planning, Sharing & Boards
+## Planning & Sharing
 
-None of these features call Gemini or YouCam. Sharing, the calendar, and boards need a permanent account.
+None of these features call Gemini or YouCam. Public links and the calendar need a permanent account.
 
 | Feature | What it does | How it works |
 | :--- | :--- | :--- |
@@ -218,7 +218,6 @@ None of these features call Gemini or YouCam. Sharing, the calendar, and boards 
 | **Smart replacement** | Ranked alternatives for one garment in Outfit Studio. | The rest of the outfit stays fixed, and every candidate must pass the layering grammar before it is ranked on colour, formality, and other signals. A swap is one undo step. |
 | **Outfit calendar** | Plans saved Looks by day with occasion, location, notes, and packing tags. Exports `.ics`. | Dates are plain calendar days, not timestamps. Open-Meteo forecasts appear when the day is within range. |
 | **Wardrobe gaps** | The garment types that would open up the most new outfits. | Tries a neutral example of each type with the owned garments and counts the new valid outfits. It suggests types, never products. |
-| **Boards** | Private boards with owner, editor, and viewer roles, invite links, and comments. | Members see frozen copies of the outfits added to the board, never the wardrobe, Looks, email, or plans behind them. |
 
 Shared copies do not follow later edits to the original. Try-on renders and body photos cannot be shared.
 
@@ -376,12 +375,11 @@ Apply the versioned SQL migrations located in `supabase/migrations/`:
 13. `20261226121000_api_rate_limits.sql` (Hourly request limits for the Gemini and image-fetch routes)
 14. `20261226130000_look_shares.sql` (Public links and their per-minute request limit)
 15. `20261226140000_planned_outfits.sql` (Outfit calendar)
-16. `20261226150000_boards.sql` (Boards, roles, invites, and comments)
-17. `20261226160000_safe_look_paths.sql` (Rejects unsafe image paths on saved Looks)
+16. `20261226160000_safe_look_paths.sql` (Rejects unsafe image paths on saved Looks)
 
 Apply all of them **before** deploying the matching app version. The guarded routes return `503` when the rate-limit function or `RATE_LIMIT_HASH_SECRET` is missing.
 
-With Docker running, `supabase start` followed by `supabase test db` runs the RLS, quota, sharing, calendar, and board tests locally. CI runs the same tests.
+With Docker running, `supabase start` followed by `supabase test db` runs the RLS, quota, sharing, and calendar tests locally. CI runs the same tests.
 
 See [`ADMIN.md`](ADMIN.md) for control-room access, safety, and production acceptance guidance.
 
@@ -404,7 +402,6 @@ TheLook/
 │   │   ├── api/
 │   │   │   ├── admin/              # Authorized metrics, users, moderation & audited controls
 │   │   │   ├── avatar/             # Multi-avatar upload & signed URL resolution
-│   │   │   ├── boards/             # Boards, members, invites, outfits & comments
 │   │   │   ├── chat/               # Gemini AI Style Assistant with weather context
 │   │   │   ├── feedback/           # Outfit ratings & learning feedback loop
 │   │   │   ├── looks/              # Saved Looks & public link management
@@ -438,7 +435,7 @@ TheLook/
 │   │   └── recommendation-fixtures.json # Golden evaluation test cases
 │   └── package.json
 ├── supabase/
-│   ├── tests/                      # pgTAP tests for RLS, quotas, sharing, calendar & boards
+│   ├── tests/                      # pgTAP tests for RLS, quotas, sharing & calendar
 │   └── migrations/                 # PostgreSQL schemas, RLS, & stored procedures
 ├── _analysis/                      # Mathematical formulation & grammar specs
 └── README.md
@@ -450,7 +447,7 @@ TheLook/
 
 - **Row-Level Security (RLS)**: Enforced across all PostgreSQL tables. Users can strictly only read and write their own wardrobe items, avatars, and render jobs.
 - **Private Storage**: Avatars and renders are isolated in non-public Supabase storage buckets (`{bucket}/{user_id}/{file_id}.jpg`). Ephemeral signed URLs expire after 60 minutes.
-- **Frozen Shares**: Public links and boards serve copies from a bucket that no browser client can read. Every image request checks the link or board membership first, so stopping a link or removing a member takes effect on the next request.
+- **Frozen Shares**: Public links serve copies from a bucket that no browser client can read. Every image request checks the link first, so stopping it takes effect on the next request.
 - **Zero-Trust Client Boundary**: The client cannot alter render paths, bypass quota counters, or supply forged user IDs.
 - **Atomic Quota Reservation**: Every quota function locks one settings row first (`SELECT FOR UPDATE`), so parallel **Show On Me** requests cannot exceed a limit. The functions are executable by the service role only.
 - **Retries & Stale Jobs**: Failed renders are refunded and can be retried, up to three failures per day that cost units. Jobs left unfinished for 10 minutes are failed and refunded at the next reservation.

@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- private signed previews use runtime URLs */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarPlus, Link2, Pencil, Shirt, Trash2, UsersRound, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Link2, Pencil, Shirt, Trash2, X, type LucideIcon } from "lucide-react";
 import type { Item } from "@/lib/recommend";
 
 export type SavedLook = {
@@ -24,12 +24,12 @@ export type SavedLook = {
 type Collection = "fitting" | "manual";
 
 export default function Lookbook({
-  open, looks, onClose, onOpen, onWear, onRemove, onEdit, onShare, onPlan, onAddToBoard, hasMore, loadingMore, onLoadMore,
+  open, looks, onClose, onOpen, onWear, onRemove, onEdit, onShare, onPlan, hasMore, loadingMore, onLoadMore,
 }: {
   open: boolean; looks: SavedLook[]; onClose: () => void;
   onOpen: (look: SavedLook) => void; onWear: (look: SavedLook) => void; onRemove: (id: string) => void;
   onEdit?: (look: SavedLook) => void;
-  onShare?: (look: SavedLook) => void; onPlan?: (look: SavedLook) => void; onAddToBoard?: (look: SavedLook) => void;
+  onShare?: (look: SavedLook) => void; onPlan?: (look: SavedLook) => void;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
   const [collection, setCollection] = useState<Collection>("fitting");
@@ -126,7 +126,6 @@ export default function Lookbook({
                     {onPlan && <LookAction label="Plan" icon={CalendarPlus} onClick={() => onPlan(look)} />}
                     {/* Fitting Room Looks are photos of the user, so only Manual Outfits can leave the account. */}
                     {onShare && look.origin === "manual" && <LookAction label="Share" icon={Link2} onClick={() => onShare(look)} />}
-                    {onAddToBoard && look.origin === "manual" && <LookAction label="Board" icon={UsersRound} onClick={() => onAddToBoard(look)} />}
                   </div>
                 </article>
               ))}
