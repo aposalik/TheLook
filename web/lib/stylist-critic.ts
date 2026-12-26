@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { askGeminiJson, geminiConfigured, parseDataImage, type InlineImage } from "./gemini";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent } from "./outfit-feedback";
+import { fetchRemoteImage, isRemoteUrl, readPublicImage } from "./remote-image";
 import {
   buildScoreBreakdownFromVisuals,
   recommend,
@@ -179,21 +178,9 @@ export async function defaultFetchItemImageBuffer(item: Item): Promise<Buffer> {
   if (inline) {
     return Buffer.from(inline.data, "base64");
   }
-  if (item.image?.startsWith("http://") || item.image?.startsWith("https://")) {
-    const res = await fetch(item.image, { cache: "no-store", signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw new Error(`Could not fetch garment image (${res.status})`);
-    return Buffer.from(await res.arrayBuffer());
-  }
-  const relative = (item.image || "").replace(/^\/+/, "");
-  if (!relative) {
-    throw new Error(`Missing image path for item ${item.id}`);
-  }
-  const publicRoot = path.resolve(process.cwd(), "public");
-  const full = path.resolve(publicRoot, relative);
-  if (!full.startsWith(publicRoot + path.sep)) {
-    throw new Error("Invalid catalog image path");
-  }
-  return readFile(full);
+  if (isRemoteUrl(item.image)) return (await fetchRemoteImage(item.image!)).bytes;
+  if (!item.image) throw new Error(`Missing image path for item ${item.id}`);
+  return readPublicImage(item.image);
 }
 
 function buildPlaceholderSvg(item: Item, role: string, width: number, height: number): Buffer {

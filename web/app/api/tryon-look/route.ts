@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readFile } from "fs/promises";
-import path from "path";
 import crypto from "crypto";
-import { uploadFile, runCloth, pollCloth, toJpeg } from "@/lib/youcam";
+import { CLOTH_V4_UNITS, ClothTaskFailedError, uploadFile, runCloth, pollCloth, toJpeg, type ClothParams } from "@/lib/youcam";
 import { buildUpperCollage } from "@/lib/collage";
+import { fetchRemoteImage, isRemoteUrl, readPublicImage } from "@/lib/remote-image";
 import { uploadToStorage, signedUrl } from "@/lib/storage";
 import { reserveQuota, completeJob, failJob, hashIp, trustedIp } from "@/lib/quota";
 import catalog from "@/data/catalog.json";
@@ -14,15 +13,14 @@ import { createClient } from "@/lib/supabase/server";
 import { dbInsertAvatar } from "@/lib/db";
 
 export const runtime = "nodejs";
-const GARMENTS_DIR = path.join(process.cwd(), "public", "garments");
+export const maxDuration = 300;
+// Give up before the platform kills the function, so a slow render is refunded
+// here instead of waiting for stale-job expiry.
+const RENDER_DEADLINE_MS = 240_000;
 const RENDER_PIPELINE_VERSION = "v6-full-torso-length";
 
 async function resolvePhotoBytes(photoInput: string): Promise<Buffer> {
-  if (photoInput.startsWith("http://") || photoInput.startsWith("https://")) {
-    const res = await fetch(photoInput, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-    if (!res.ok) throw new Error(`Could not fetch avatar photo (${res.status})`);
-    return Buffer.from(await res.arrayBuffer());
-  }
+  if (isRemoteUrl(photoInput)) return (await fetchRemoteImage(photoInput)).bytes;
   return Buffer.from(photoInput.split(",").pop()!, "base64");
 }
 
@@ -32,13 +30,8 @@ async function itemBytes(item: Item): Promise<Buffer> {
     if (bytes.length > 8_000_000) throw new Error("Uploaded garment is too large");
     return toJpeg(bytes);
   }
-  if (item.image?.startsWith("http://") || item.image?.startsWith("https://")) {
-    const res = await fetch(item.image, { signal: AbortSignal.timeout(12000) });
-    if (!res.ok) throw new Error(`Could not fetch garment image: ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    return toJpeg(buf);
-  }
-  return readFile(path.join(GARMENTS_DIR, `${item.id}.jpg`));
+  if (isRemoteUrl(item.image)) return toJpeg((await fetchRemoteImage(item.image!)).bytes);
+  return readPublicImage(`garments/${item.id}.jpg`);
 }
 async function reupload(url: string) {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) });
@@ -51,7 +44,20 @@ export async function POST(req: NextRequest) {
   if (auth.response) return auth.response;
   const userId = auth.user!.id;
 
+  const deadline = Date.now() + RENDER_DEADLINE_MS;
   let jobId: string | null = null;
+  // Counted when YouCam accepts a task, so a failed render still reports its cost.
+  let unitsUsed = 0;
+  const renderCloth = async (params: ClothParams) => {
+    const taskId = await runCloth(params);
+    unitsUsed += CLOTH_V4_UNITS;
+    try {
+      return await pollCloth(taskId, deadline - Date.now());
+    } catch (error) {
+      if (error instanceof ClothTaskFailedError) unitsUsed -= CLOTH_V4_UNITS;
+      throw error;
+    }
+  };
 
   try {
     const body = await req.json() as { photoBase64?: string; itemIds?: string[]; items?: Item[]; avatarId?: string };
@@ -182,7 +188,7 @@ export async function POST(req: NextRequest) {
         uploadFile(userJpeg, "user.jpg"),
         itemBytes(dress).then((b) => uploadFile(b, "dress.jpg")),
       ]);
-      finalUrl = await pollCloth(await runCloth({ src_file_id: srcId, ref_file_id: refId, garment_category: "full_body" }));
+      finalUrl = await renderCloth({ src_file_id: srcId, ref_file_id: refId, garment_category: "full_body" });
       steps.push("full_body:dress");
     } else {
       const [srcId, upperRefId, bottomRefId] = await Promise.all([
@@ -197,26 +203,25 @@ export async function POST(req: NextRequest) {
 
       let currentUrl: string | null = null;
       if (upperRefId) {
-        currentUrl = await pollCloth(await runCloth({ src_file_id: srcId, ref_file_id: upperRefId, garment_category: "upper_body" }));
+        currentUrl = await renderCloth({ src_file_id: srcId, ref_file_id: upperRefId, garment_category: "upper_body" });
         steps.push(uppers.length >= 2 ? `upper_body:collage(${uppers.length})` : "upper_body:single");
       }
       if (bottomRefId) {
         const sourceId = currentUrl ? await reupload(currentUrl) : srcId;
-        currentUrl = await pollCloth(await runCloth({ src_file_id: sourceId, ref_file_id: bottomRefId, garment_category: "lower_body" }));
+        currentUrl = await renderCloth({ src_file_id: sourceId, ref_file_id: bottomRefId, garment_category: "lower_body" });
         steps.push("lower_body:bottom");
       }
       finalUrl = currentUrl!;
     }
 
-    // Save result to private Storage + mark job complete in parallel
+    // Store the result before completing the job: a completed job is served from
+    // cache, so it must never point at a file that failed to upload.
     const response = await fetch(finalUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`Could not persist render (${response.status})`);
     const resultBytes = await toJpeg(Buffer.from(await response.arrayBuffer()));
     const finalRenderPath = `${userId}/${jobId}.jpg`;
-    await Promise.all([
-      uploadToStorage("renders", finalRenderPath, resultBytes, "image/jpeg"),
-      completeJob(jobId, finalRenderPath, 1),
-    ]);
+    await uploadToStorage("renders", finalRenderPath, resultBytes, "image/jpeg");
+    await completeJob(jobId, finalRenderPath, unitsUsed);
 
     const resultSignedUrl = await signedUrl("renders", finalRenderPath);
     return NextResponse.json({ resultUrl: resultSignedUrl, renderPath: finalRenderPath, steps, remaining: quota.remaining, ...renderDiagnostics });
@@ -225,7 +230,9 @@ export async function POST(req: NextRequest) {
     // Refund quota if a job was reserved but YouCam failed
     if (jobId) {
       const msg = error instanceof Error ? error.message : String(error);
-      await failJob(jobId, "pipeline_error", msg).catch(() => {});
+      await failJob(jobId, "pipeline_error", msg, unitsUsed).catch((failError) => {
+        console.error(`could not refund render job ${jobId}:`, failError);
+      });
     }
     const msg = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: msg }, { status: 500 });

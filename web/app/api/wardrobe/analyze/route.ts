@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardApiRequest } from "@/lib/api-guard";
 import { askGeminiJson, geminiConfigured, parseDataImage } from "@/lib/gemini";
 import {
   fallbackWardrobeAnalysis,
@@ -9,6 +10,9 @@ import {
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
+  const blocked = await guardApiRequest(req, "analyze");
+  if (blocked) return blocked;
+
   const { imageBase64, rowHint = "tops", fallbackName = "Wardrobe item" } = await req.json();
   const image = typeof imageBase64 === "string" ? parseDataImage(imageBase64) : null;
   if (!image) return NextResponse.json({ error: "A valid image data URL is required" }, { status: 400 });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardApiRequest } from "@/lib/api-guard";
 import { askGeminiJson, geminiConfigured } from "@/lib/gemini";
 import { geocode, forecast, FORECAST_DAYS } from "@/lib/weather";
 import { recommend, type Item, type StylePreferences, type WeatherContext } from "@/lib/recommend";
@@ -129,6 +130,9 @@ function enforceSlots(items: Item[]): Item[] {
 }
 
 export async function POST(req: NextRequest) {
+  const blocked = await guardApiRequest(req, "chat");
+  if (blocked) return blocked;
+
   try {
     const body = await req.json() as {
       message?: string;

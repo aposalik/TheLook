@@ -195,7 +195,11 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setCritiquing(true);
     try {
       const response = await fetch(`/api/studio/looks/${persistence.lookId}/critique`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ document }) });
-      if (!response.ok) throw new Error("Visual critique failed.");
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null) as { error?: string } | null;
+        showToast(failure?.error ?? "Visual critique failed.");
+        return;
+      }
       const result = await response.json() as { deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string };
       setAnalysis(result.deterministic); setCritique(result.critique); setCritiqueWarning(result.warning ?? null);
       showToast(result.critique ? "Gemini visual critique complete." : result.warning ?? "Deterministic analysis is ready.");
