@@ -690,8 +690,8 @@ Built:
 
 - Templates: flat lay, editorial board, packing board.
 - Calendar and weather planning, with `.ics` export.
+- Share images for social media: three designs in 9:16 and 4:5, made in the browser, with the TheLook logo.
 - Shareable read-only links for Manual Outfits, with expiry and a stop control.
-- Collaborative boards with owner, editor, and viewer roles.
 - Notes, occasion, location, and packing tags.
 - “Wear this outfit” loads a saved look into the Fitting Room. Rendering stays a separate click because it costs YouCam units.
 - Smart replace: compatible alternatives for one garment while the rest stays fixed.
@@ -699,12 +699,12 @@ Built:
 
 Left out on purpose:
 
-- **Sharing try-on renders:** they are photos of the user's body.
+- **Public links for try-on renders:** they are photos of the user's body, so they stay off our public pages. Users can still put one in a share image, which never reaches our servers.
 - **Google Calendar sync:** `.ics` export needs no access to the user's calendar account.
-- **Live board updates:** members refresh to see changes (see non-goals).
+- **Collaborative boards:** built, then removed before release because nobody needed them.
 - **Shop links in wardrobe gaps:** suggestions name a garment type, not a product.
 
-**Done:** sharing exposes only frozen outfit copies, and owners can withdraw access at any time.
+**Done:** public links expose only frozen outfit copies, and owners can withdraw access at any time. Share images leave the device only when the user sends them.
 
 ## 18. Non-goals for v1
 

@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bookmark, CalendarDays, Download, LayoutGrid, PackageSearch, Settings, UsersRound, X } from "lucide-react";
+import { Bookmark, CalendarDays, Download, LayoutGrid, PackageSearch, Settings, X } from "lucide-react";
 import type { WorkspaceTool } from "@/lib/workspace";
 
 type ProductMode = "fitting" | "studio";
 
 const TOOLS = [
   { id: "calendar", label: "Outfit calendar", description: "Plan looks by day with weather.", icon: CalendarDays },
-  { id: "boards", label: "Boards", description: "Share outfits with a stylist or client.", icon: UsersRound },
   { id: "gaps", label: "Wardrobe gaps", description: "Find the piece that unlocks most outfits.", icon: PackageSearch },
 ] as const;
 

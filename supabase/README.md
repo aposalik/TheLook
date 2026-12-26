@@ -45,7 +45,7 @@ supabase db lint
 supabase test db
 ```
 
-The tests in `tests/database` cover RLS, quotas, public links, the calendar, and boards. CI applies every migration to an empty database and runs them.
+The tests in `tests/database` cover RLS, quotas, public links, and the calendar. CI applies every migration to an empty database and runs them.
 
 These commands only touch the local database. Apply migrations to the hosted project before deploying the app version that needs them.
 

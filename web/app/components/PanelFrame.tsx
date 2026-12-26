@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
-const WIDTHS = { sm: "max-w-md", lg: "max-w-5xl" };
+const WIDTHS = { sm: "max-w-md", md: "max-w-3xl", lg: "max-w-5xl" };
 
 /** Shared modal frame: labelled dialog, Escape/backdrop close, focus trap and focus restoration. */
 export default function PanelFrame({ title, description, size = "lg", onClose, children }: {

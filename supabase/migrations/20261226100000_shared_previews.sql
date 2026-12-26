@@ -1,6 +1,6 @@
--- Frozen outfit previews used by public links and boards.
+-- Frozen outfit previews used by public links.
 -- The bucket is private and intentionally has no client policies: only server
--- routes that have already authorised a share token or board member may read it.
+-- routes that have already authorised a share token may read it.
 
 begin;
 

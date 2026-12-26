@@ -8,7 +8,6 @@ import AuthDialog from "./auth/AuthDialog";
 import FittingRoom, { type FittingRoomHandle } from "./FittingRoom";
 import Lookbook, { type SavedLook } from "./Lookbook";
 import LookDetail, { type DetailLook } from "./LookDetail";
-import BoardsPanel from "./boards/BoardsPanel";
 import CalendarPanel from "./calendar/CalendarPanel";
 import WardrobeGapsPanel from "./gaps/WardrobeGapsPanel";
 import ShareLookDialog from "./share/ShareLookDialog";
@@ -22,7 +21,7 @@ import { workspaceModeFromPath, workspacePath, workspaceToolFromParam, type Work
 
 const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
 
-type OpenTool = { tool: WorkspaceTool; lookId: string | null; boardId: string | null };
+type OpenTool = { tool: WorkspaceTool; lookId: string | null };
 type ExportState = { available: boolean; busy: boolean };
 
 function hydrateItem(item: Item, byId: Map<string, Item>): Item {
@@ -55,9 +54,8 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   });
   const [openTool, setOpenTool] = useState<OpenTool | null>(() => {
     if (typeof window === "undefined") return null;
-    const params = new URLSearchParams(window.location.search);
-    const tool = workspaceToolFromParam(params.get("tool"));
-    return tool ? { tool, lookId: null, boardId: params.get("board") } : null;
+    const tool = workspaceToolFromParam(new URLSearchParams(window.location.search).get("tool"));
+    return tool ? { tool, lookId: null } : null;
   });
   const [sharingLook, setSharingLook] = useState<SavedLook | null>(null);
   const [detailLook, setDetailLook] = useState<DetailLook | null>(null);
@@ -95,8 +93,8 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (["auth", "tool", "board"].some((key) => params.has(key))) {
-      ["auth", "tool", "board"].forEach((key) => params.delete(key));
+    if (["auth", "tool"].some((key) => params.has(key))) {
+      ["auth", "tool"].forEach((key) => params.delete(key));
       const nextSearch = params.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
       window.history.replaceState({}, "", nextUrl);
@@ -163,7 +161,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
 
   const openToolForLook = useCallback((tool: WorkspaceTool, look: SavedLook) => {
     setLookbookOpen(false);
-    setOpenTool({ tool, lookId: look.id, boardId: null });
+    setOpenTool({ tool, lookId: look.id });
   }, []);
   const closeTool = useCallback(() => setOpenTool(null), []);
   const closeShare = useCallback(() => setSharingLook(null), []);
@@ -177,7 +175,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
         onModeChange={(next) => changeMode(next)}
         savedCount={savedLooks.length}
         onLookbookClick={() => setLookbookOpen(true)}
-        onToolOpen={(tool) => setOpenTool({ tool, lookId: null, boardId: null })}
+        onToolOpen={(tool) => setOpenTool({ tool, lookId: null })}
         soundEnabled={sounds.enabled}
         onSoundToggle={sounds.toggle}
         locationPromptEnabled={locationPromptEnabled}
@@ -202,6 +200,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
           onLocationPromptToggle={setLocationPromptEnabled}
           onEditInStudio={openLookInStudio}
           onExportAvailabilityChange={updateFittingExport}
+          onShareLook={setSharingLook}
         />
       </section>
       <section hidden={mode !== "studio"} aria-hidden={mode !== "studio"}>
@@ -212,13 +211,12 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
         open={lookbookOpen}
         looks={savedLooks}
         onClose={() => setLookbookOpen(false)}
-        onOpen={(look) => { setLookbookOpen(false); setDetailLook({ image: look.image, items: look.items, label: "Saved Look" }); }}
+        onOpen={(look) => { setLookbookOpen(false); setDetailLook({ image: look.image, items: look.items, label: "Saved Look", origin: look.origin }); }}
         onWear={(look) => { fittingRef.current?.wearSavedLook(look); setLookbookOpen(false); changeMode("fitting"); }}
         onEdit={openSavedLookInStudio}
         onRemove={removeLook}
         onShare={(look) => { setLookbookOpen(false); setSharingLook(look); }}
         onPlan={(look) => openToolForLook("calendar", look)}
-        onAddToBoard={(look) => openToolForLook("boards", look)}
         hasMore={savedLooksFeed.hasMore}
         loadingMore={savedLooksFeed.loadingMore}
         onLoadMore={savedLooksFeed.loadMore}
@@ -226,7 +224,6 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}
       {sharingLook && <ShareLookDialog look={sharingLook} onClose={closeShare} />}
       {openTool?.tool === "calendar" && <CalendarPanel looks={savedLooks} initialLookId={openTool.lookId} onClose={closeTool} />}
-      {openTool?.tool === "boards" && <BoardsPanel looks={savedLooks} initialLookId={openTool.lookId} initialBoardId={openTool.boardId} onClose={closeTool} />}
       {openTool?.tool === "gaps" && <WardrobeGapsPanel onClose={closeTool} />}
       {accountOpen && <AuthDialog key={authInitialMode} open initialMode={authInitialMode} onClose={() => setAccountOpen(false)} />}
 
