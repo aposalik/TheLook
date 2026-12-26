@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { dbDeleteSavedLook } from "@/lib/db";
+import { discardSharedImages, sharedImagePaths } from "@/lib/look-share-server";
 import { deleteFromStorage } from "@/lib/storage";
 import { validateOutfitCandidate, type Item } from "@/lib/recommend";
 import { recordLearningEvent } from "@/lib/studio/server-learning";
@@ -47,7 +48,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
         });
       }
     }
+    // The share rows cascade with the Look, so their image paths must be read first.
+    const sharedImages = await sharedImagePaths(data.user.id, id).catch(() => []);
     await dbDeleteSavedLook(supabase, data.user.id, id);
+    await discardSharedImages(sharedImages);
     if (look?.preview_path) await deleteFromStorage("look-previews", look.preview_path as string).catch(() => {});
     return NextResponse.json({ ok: true });
   } catch (err) {

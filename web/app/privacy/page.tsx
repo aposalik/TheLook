@@ -46,8 +46,9 @@ export default function PrivacyPolicyPage() {
             <p className="mt-2">
               Every garment upload, avatar photo, Outfit Studio canvas document, and virtual try-on render is scoped to
               a single user ID in Supabase PostgreSQL and private Supabase Storage buckets enforced by Row-Level
-              Security (RLS). Images are delivered only through short-lived signed URLs; no visitor can browse or access
-              another user&apos;s wardrobe or photos.
+              Security (RLS). Images in your account are delivered only through short-lived signed URLs; no visitor can
+              browse or access another user&apos;s wardrobe or photos. The only outfits other people can see are the
+              ones you choose to share, as described in section 5.
             </p>
           </section>
 
@@ -77,12 +78,28 @@ export default function PrivacyPolicyPage() {
               To protect daily virtual try-on budgets against automated abuse without tracking network identities, we
               never store raw IP addresses in usage tables—only a one-way server-keyed HMAC-SHA256 hash. Location
               weather context is optional, requested only when enabled in Workspace Settings, and used solely to fetch
-              local weather conditions from Open-Meteo.
+              local weather conditions from Open-Meteo. If you add a location to a calendar entry, we store it with that
+              entry and send it to Open-Meteo, our weather provider, to get the forecast.
             </p>
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-[#1A1A1A]">5. Deletion &amp; Contact</h2>
+            <h2 className="text-base font-bold text-[#1A1A1A]">5. Links &amp; Boards You Choose to Share</h2>
+            <p className="mt-2">
+              Outfits are private until you share them. If you create a link for a Manual Outfit, anyone who has that
+              link can see a frozen copy of it: the outfit image, its title, and each garment&apos;s name, category and
+              colour. They cannot see your name, your photos or the rest of your wardrobe. You can set an expiry or stop
+              sharing at any time, and the link then stops working. To limit abuse, we count visits to shared links per
+              minute using the same one-way hash of the visitor&apos;s IP address.
+            </p>
+            <p className="mt-2">
+              If you invite people to a board, its members can see frozen copies of the outfits added to it, the
+              comments, and your display name. They can never see your wardrobe.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#1A1A1A]">6. Deletion &amp; Contact</h2>
             <p className="mt-2">
               You can delete individual garments, avatars, Studio drafts, and saved looks directly inside the app at any
               time. For full account removal or privacy inquiries, contact{" "}
