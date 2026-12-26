@@ -101,7 +101,7 @@ export default function Lookbook({
                 <article key={look.id}>
                   <div className="relative">
                     <button type="button" onClick={() => onOpen(look)} className="block w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={{ aspectRatio: look.origin === "manual" ? "4 / 5" : "9 / 16" }}>
-                      {look.image ? <img src={look.image} alt={look.origin === "manual" ? "manual outfit" : "saved fitting room look"} className="h-full w-full object-cover" /> : (
+                      {look.image ? <img src={look.image} alt={look.origin === "manual" ? "manual outfit" : "saved fitting room look"} className={`h-full w-full ${look.origin === "manual" ? "object-contain" : "object-cover"}`} /> : (
                         <div className="flex h-full w-full flex-col items-center justify-between bg-[#F7F5F0] p-3.5 text-[#8A8480]">
                           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#C4A882]">{look.origin === "manual" ? "Manual Outfit" : "Fitting Look"}</span>
                           <div className="my-auto grid w-full grid-cols-2 gap-1.5">{look.items.slice(0, 4).map((item) => <div key={item.id} className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-[#E8E3DB] bg-white p-1">{item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-xs">👕</span>}</div>)}</div>

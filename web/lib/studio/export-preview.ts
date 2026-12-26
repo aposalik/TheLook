@@ -1,23 +1,7 @@
+import { drawableSize, loadDrawable, releaseDrawable } from "../drawable";
+import type { StudioAspectRatio } from "./document";
 import type { StudioNode } from "./editor";
-
-const EXPORT_WIDTH = 1600;
-const EXPORT_HEIGHT = 2000;
-
-async function loadDrawable(source: string): Promise<ImageBitmap | HTMLImageElement> {
-  try {
-    const response = await fetch(source, { cache: "force-cache" });
-    if (!response.ok) throw new Error(`Image request failed (${response.status})`);
-    return createImageBitmap(await response.blob());
-  } catch (fetchError) {
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.crossOrigin = "anonymous";
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(fetchError instanceof Error ? fetchError : new Error("Image could not be loaded"));
-      image.src = source;
-    });
-  }
-}
+import { containSize, exportSize, gradientLine, parseLinearGradient, type StudioBackground } from "./export-geometry";
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -29,26 +13,45 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-export async function exportStudioPreview(nodes: StudioNode[]): Promise<Blob> {
+function paintBackground(context: CanvasRenderingContext2D, background: StudioBackground) {
+  const { width, height } = context.canvas;
+  if (background.type === "transparent") return;
+  // Canvas ignores a colour it cannot read, which leaves this default in place.
+  context.fillStyle = "#f4f0e8";
+  const gradient = background.type === "gradient" ? parseLinearGradient(background.value) : null;
+  if (gradient) {
+    const { x0, y0, x1, y1 } = gradientLine(gradient.angle, { width, height });
+    const fill = context.createLinearGradient(x0, y0, x1, y1);
+    gradient.stops.forEach(({ offset, color }) => fill.addColorStop(offset, color));
+    context.fillStyle = fill;
+  } else if (background.type === "solid") {
+    context.fillStyle = background.value;
+  }
+  context.fillRect(0, 0, width, height);
+}
+
+/** Draws the canvas as Studio shows it: same shape, same background, garments never stretched. */
+export async function exportStudioPreview(
+  nodes: StudioNode[],
+  { aspectRatio, background }: { aspectRatio: StudioAspectRatio; background: StudioBackground },
+): Promise<Blob> {
   const canvas = document.createElement("canvas");
-  canvas.width = EXPORT_WIDTH;
-  canvas.height = EXPORT_HEIGHT;
+  const size = exportSize(aspectRatio);
+  canvas.width = size.width;
+  canvas.height = size.height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas export is unavailable in this browser.");
 
-  context.fillStyle = "#f4f0e8";
-  context.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+  paintBackground(context, background);
 
   const ordered = nodes.slice().sort((a, b) => a.zIndex - b.zIndex);
   for (const node of ordered) {
     const drawable = await loadDrawable(node.item.image);
-    const width = node.width * EXPORT_WIDTH;
-    const height = node.height * EXPORT_HEIGHT;
-    const centerX = node.x * EXPORT_WIDTH + width / 2;
-    const centerY = node.y * EXPORT_HEIGHT + height / 2;
+    const frame = { width: node.width * size.width, height: node.height * size.height };
+    const { width, height } = containSize(drawableSize(drawable), frame);
 
     context.save();
-    context.translate(centerX, centerY);
+    context.translate(node.x * size.width + frame.width / 2, node.y * size.height + frame.height / 2);
     context.rotate((node.rotation * Math.PI) / 180);
     context.shadowColor = "rgba(28, 24, 18, 0.12)";
     context.shadowBlur = 28;
@@ -56,7 +59,7 @@ export async function exportStudioPreview(nodes: StudioNode[]): Promise<Blob> {
     context.drawImage(drawable, -width / 2, -height / 2, width, height);
     context.restore();
 
-    if (drawable instanceof ImageBitmap) drawable.close();
+    releaseDrawable(drawable);
   }
 
   return canvasToBlob(canvas);

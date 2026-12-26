@@ -1,7 +1,8 @@
 "use client";
 import type { Item } from "@/lib/recommend";
+import type { SavedLook } from "./Lookbook";
 
-export type DetailLook = { image: string; items: Item[]; label?: string };
+export type DetailLook = { image: string; items: Item[]; label?: string; origin?: SavedLook["origin"] };
 
 // Lookbook detail (inspired by the "LOOK.N" cards): the hero render + every
 // piece it's wearing, labeled by slot.
@@ -12,9 +13,9 @@ export default function LookDetail({ look, onClose }: { look: DetailLook; onClos
         <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-lg text-[#8A8480] hover:text-[#1A1A1A]">×</button>
         <h3 className="mb-5 text-center text-xs font-semibold uppercase tracking-[0.3em] text-[#8A8480]">{look.label ?? "The Look"}</h3>
         <div className="grid gap-6 sm:grid-cols-[minmax(0,300px)_1fr]">
-          <div className="mx-auto w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={{ aspectRatio: "9 / 16" }}>
+          <div className="mx-auto w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={look.origin === "manual" && look.image ? undefined : { aspectRatio: "9 / 16" }}>
             {look.image ? (
-              <img src={look.image} alt="look" className="h-full w-full object-cover" />
+              <img src={look.image} alt="look" className={look.origin === "manual" ? "h-auto w-full" : "h-full w-full object-cover"} />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-[#8A8480]">
                 <span className="text-3xl">✨</span>

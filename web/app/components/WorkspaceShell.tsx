@@ -210,7 +210,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
         open={lookbookOpen}
         looks={savedLooks}
         onClose={() => setLookbookOpen(false)}
-        onOpen={(look) => { setLookbookOpen(false); setDetailLook({ image: look.image, items: look.items, label: "Saved Look" }); }}
+        onOpen={(look) => { setLookbookOpen(false); setDetailLook({ image: look.image, items: look.items, label: "Saved Look", origin: look.origin }); }}
         onWear={(look) => { fittingRef.current?.wearSavedLook(look); setLookbookOpen(false); changeMode("fitting"); }}
         onEdit={openSavedLookInStudio}
         onRemove={removeLook}

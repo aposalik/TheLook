@@ -25,7 +25,7 @@ function weatherText(plan: PlannedOutfit, forecasts: Forecasts): string | null {
 export function LookThumb({ look, className }: { look: { image: string }; className: string }) {
   return (
     <span className={`grid shrink-0 place-items-center overflow-hidden rounded-lg border border-[#E8E3DB] bg-[#F7F5F0] ${className}`}>
-      {look.image ? <img src={look.image} alt="" className="h-full w-full object-cover" /> : <Shirt aria-hidden="true" className="h-4 w-4 text-[#C4A882]" />}
+      {look.image ? <img src={look.image} alt="" className="h-full w-full object-contain" /> : <Shirt aria-hidden="true" className="h-4 w-4 text-[#C4A882]" />}
     </span>
   );
 }

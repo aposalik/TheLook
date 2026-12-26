@@ -141,6 +141,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   });
 
   const syncNow = persistence.syncNow;
+  const canvasStyle = persistence.document ?? { aspectRatio: "4:5" as const, background: { type: "solid" as const, value: "#f4f0e8" } };
   const selected = editor.present.nodes.find((node) => node.id === editor.present.selectedNodeId) ?? null;
   const orderedLayers = editor.present.nodes.slice().sort((a, b) => b.zIndex - a.zIndex);
   const splitInspectionActive = selected?.id === splitInspectionNodeId;
@@ -248,7 +249,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setSavingLook(true);
     const swapCount = swapCountRef.current;
     try {
-      const blob = await exportStudioPreview(editor.present.nodes);
+      const blob = await exportStudioPreview(editor.present.nodes, canvasStyle);
       const previewDataUrl = await blobToDataUrl(blob);
       const result = await persistence.saveToLooks(previewDataUrl);
       if (swapCount === swapCountRef.current) setAnalysis(analyzeManualLook(result.document));
@@ -267,7 +268,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
     setExporting(true);
     try {
-      const blob = await exportStudioPreview(editor.present.nodes);
+      const blob = await exportStudioPreview(editor.present.nodes, canvasStyle);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -419,8 +420,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
 
         <StudioArtboard
           nodes={editor.present.nodes}
-          aspectRatio={persistence.document?.aspectRatio ?? "4:5"}
-          background={persistence.document?.background ?? { type: "solid", value: "#f4f0e8" }}
+          aspectRatio={canvasStyle.aspectRatio}
+          background={canvasStyle.background}
           selectedNodeId={editor.present.selectedNodeId}
           onSelect={selectStudioNode}
           onTransform={(id, transform) => setEditor((current) => transformNode(current, id, transform))}
