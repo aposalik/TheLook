@@ -1,6 +1,6 @@
 # TheLook Outfit Studio — Product & Engineering Architecture
 
-**Status:** Proposed architecture
+**Status:** Implemented through Phase 7
 **Date:** 2026-11-26
 **Working product name:** **Outfit Studio**
 
@@ -686,16 +686,25 @@ Canvas-only interfaces are difficult for keyboard and screen-reader users. Provi
 
 ### Phase 7 — Product expansion
 
-Consider only after core usage is measured:
+Built:
 
 - Templates: flat lay, editorial board, packing board.
-- Calendar and weather planning.
-- Shareable read-only look links with explicit privacy controls.
-- Collaborative stylist/client boards.
+- Calendar and weather planning, with `.ics` export.
+- Shareable read-only links for Manual Outfits, with expiry and a stop control.
+- Collaborative boards with owner, editor, and viewer roles.
 - Notes, occasion, location, and packing tags.
-- One-click “Try this look on me.”
-- Smart replace: select a role and retrieve compatible alternatives.
-- Missing-piece mode for retail: identify a useful category gap without pushing random products.
+- “Wear this outfit” loads a saved look into the Fitting Room. Rendering stays a separate click because it costs YouCam units.
+- Smart replace: compatible alternatives for one garment while the rest stays fixed.
+- Wardrobe gaps: garment types that would open up the most new outfits.
+
+Left out on purpose:
+
+- **Sharing try-on renders:** they are photos of the user's body.
+- **Google Calendar sync:** `.ics` export needs no access to the user's calendar account.
+- **Live board updates:** members refresh to see changes (see non-goals).
+- **Shop links in wardrobe gaps:** suggestions name a garment type, not a product.
+
+**Done:** sharing exposes only frozen outfit copies, and owners can withdraw access at any time.
 
 ## 18. Non-goals for v1
 

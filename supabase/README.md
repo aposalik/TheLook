@@ -2,6 +2,8 @@
 
 This directory contains versioned database and Storage migrations for the production architecture described in [`../PRODUCTION-ARCHITECTURE.md`](../PRODUCTION-ARCHITECTURE.md).
 
+All migrations and their purpose are listed in the [main README](../README.md#3-database--storage-initialization).
+
 ## Phase A outputs
 
 `migrations/20261011231000_foundation.sql` creates:
@@ -43,14 +45,16 @@ supabase db lint
 supabase test db
 ```
 
-The exact CLI bootstrap/configuration will be completed after the local CLI is available. The current machine's OpenClaw egress certificate expired on 2026-10-10, so package download and remote push are temporarily blocked; the migration has not yet been executed against a local or hosted Supabase instance.
+The tests in `tests/database` cover RLS, quotas, public links, the calendar, and boards. CI applies every migration to an empty database and runs them.
+
+These commands only touch the local database. Apply migrations to the hosted project before deploying the app version that needs them.
 
 ## Dashboard configuration required later
 
 - Enable Anonymous Sign-Ins.
 - Configure Google OAuth.
 - Configure verified-email authentication.
-- Keep all three Storage buckets private.
+- Keep every Storage bucket private: `avatars`, `wardrobe`, `renders`, `look-previews`, and `shared-previews`. The last one has no client policies; only server routes read it.
 - Add the Vercel production and preview callback URLs.
 - Enable CAPTCHA/Turnstile before public launch.
 
