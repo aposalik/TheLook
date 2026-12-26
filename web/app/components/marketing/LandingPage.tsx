@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { CalendarDays, Check, Link2, PackageSearch, Plus } from "lucide-react";
+import { CalendarDays, Check, ImageDown, Link2, PackageSearch, Plus } from "lucide-react";
 import { getCatalog, recommend, type Item } from "@/lib/recommend";
 import { addGarment, createEditorState } from "@/lib/studio/editor";
 import { applyStudioTemplate, STUDIO_TEMPLATES, type StudioTemplate } from "@/lib/studio/templates";
@@ -64,6 +64,7 @@ const studioLayouts: StudioPreviewLayout[] = STUDIO_TEMPLATES.map((template) => 
 
 const PLANNING_TOOLS = [
   { icon: CalendarDays, title: "Outfit calendar", text: "Give a saved outfit a day, a place and a packing list. TheLook warns you when the forecast doesn’t suit it." },
+  { icon: ImageDown, title: "Share images", text: "Turn an outfit or a try-on into an image for your story or feed. Choose from three designs, then post it from your phone." },
   { icon: Link2, title: "Share links", text: "Send a read-only page of an outfit you made in Studio. You can switch the link off at any time." },
   { icon: PackageSearch, title: "Wardrobe gaps", text: "See which type of garment would open up the most new outfits with what you already own." },
 ];
@@ -73,13 +74,13 @@ const PLAN_ROWS: { label: string; free: string | true; pro: string | true }[] = 
   { label: "Finished try-ons, saved to view again", free: true, pro: true },
   { label: "Outfit suggestions and style chat", free: true, pro: true },
   { label: "Outfit Studio", free: true, pro: true },
-  { label: "Calendar, share links and wardrobe gaps", free: true, pro: true },
+  { label: "Calendar, sharing and wardrobe gaps", free: true, pro: true },
 ];
 
 const PRIVACY_POINTS = [
   { title: "Your account, your clothes", text: "Other users can’t see your wardrobe or photos. They see an outfit only if you share it." },
   { title: "Your photo is sent only when you ask", text: "It goes to our try-on provider, YouCam, when you press Show On Me, and at no other time." },
-  { title: "Sharing sends one outfit", text: "A link shows a copy of that outfit. It never includes your photo or the rest of your wardrobe." },
+  { title: "You choose what to share", text: "A link shows a copy of one outfit, never your photo. A share image can include your try-on, and it goes only where you send it." },
 ];
 
 const FAQS = [
@@ -210,7 +211,7 @@ export default function LandingPage() {
 
           <section className={`${container} pb-20 pt-16 lg:pb-28`}>
             <h2 className={sectionTitle}>Plan ahead and share</h2>
-            <ul className="mt-10 grid gap-10 md:grid-cols-3">
+            <ul className="mt-10 grid gap-10 md:grid-cols-2">
               {PLANNING_TOOLS.map(({ icon: Icon, title, text }) => (
                 <li key={title} className="border-t border-[#D8CEC1] pt-6">
                   <h3 className="flex items-center gap-3 text-xl font-semibold"><Icon aria-hidden="true" className="h-5 w-5 text-[#A8441F]" />{title}</h3>

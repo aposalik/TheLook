@@ -84,13 +84,18 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-[#1A1A1A]">5. Links You Choose to Share</h2>
+            <h2 className="text-base font-bold text-[#1A1A1A]">5. Links &amp; Images You Choose to Share</h2>
             <p className="mt-2">
               Outfits are private until you share them. If you create a link for a Manual Outfit, anyone who has that
               link can see a frozen copy of it: the outfit image, its title, and each garment&apos;s name, category and
               colour. They cannot see your name, your photos or the rest of your wardrobe. You can set an expiry or stop
               sharing at any time, and the link then stops working. To limit abuse, we count visits to shared links per
               minute using the same one-way hash of the visitor&apos;s IP address.
+            </p>
+            <p className="mt-2">
+              If you make a share image, it is created in your browser and we do not receive a copy. It can include your
+              try-on photo, the outfit&apos;s title, and its garments. It goes only to the apps or people you send it to,
+              and we cannot remove it once it has been posted.
             </p>
           </section>
 

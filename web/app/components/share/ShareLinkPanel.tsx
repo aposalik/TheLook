@@ -13,7 +13,7 @@ const EXPIRIES: Array<{ value: ShareExpiry; label: string }> = [
 ];
 
 type ShareResponse = { share?: ShareStatus | null; path?: string; error?: string };
-type Loaded = { state: "loading" } | { state: "ready"; share: ShareStatus | null } | { state: "guest" | "failed"; message?: string };
+type Loaded = { state: "loading" } | { state: "ready"; share: ShareStatus | null } | { state: "failed"; message?: string };
 
 const formatDate = (value: string) => new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
@@ -22,7 +22,7 @@ async function fetchShare(endpoint: string): Promise<Loaded> {
     const response = await fetch(endpoint, { cache: "no-store" });
     const body = await response.json().catch(() => ({})) as ShareResponse;
     if (response.ok) return { state: "ready", share: body.share ?? null };
-    return { state: response.status === 403 ? "guest" : "failed", message: body.error };
+    return { state: "failed", message: body.error };
   } catch {
     return { state: "failed" };
   }
@@ -95,15 +95,6 @@ export default function ShareLinkPanel({ look }: { look: SavedLook }) {
   return (
     <div ref={contentRef} tabIndex={-1} aria-busy={busy} className="mx-auto max-w-lg space-y-5 outline-none">
       {loaded.state === "loading" && <p role="status" className="text-sm text-[#8A8480]">Checking sharing status…</p>}
-
-      {loaded.state === "guest" && (
-        <div className="space-y-4">
-          <StatusRow icon={Lock} title="Private">{loaded.message ?? "Sharing needs a free account."}</StatusRow>
-          <p className="text-sm leading-6 text-[#6F6861]">Guest wardrobes don&apos;t move into an account, so you would recreate this outfit after signing up.</p>
-          {/* A full load: the workspace reads ?auth= only when it mounts. */}
-          <a href="/app?auth=create" className={`${PRIMARY} w-full`}>Create free account</a>
-        </div>
-      )}
 
       {loaded.state === "failed" && (
         <div className="space-y-4">

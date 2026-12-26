@@ -16,7 +16,7 @@ const respond = (body: unknown, status = 200) => NextResponse.json(body, { statu
 
 function shareApiError(error: unknown): NextResponse {
   if (error instanceof StudioAuthError) {
-    return respond({ error: error.status === 403 ? "Sharing needs a free account. Guest outfits can't be shared." : error.message }, error.status);
+    return respond({ error: error.status === 403 ? "Sharing needs a verified account." : error.message }, error.status);
   }
   if (error instanceof LookShareError || error instanceof LookSnapshotError) return respond({ error: error.message }, error.status);
   if (error instanceof SyntaxError) return respond({ error: "Invalid JSON body." }, 400);
