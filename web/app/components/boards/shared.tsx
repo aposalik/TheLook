@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import type { BoardRole } from "@/lib/boards";
+import AccountPrompt from "../AccountPrompt";
 
 export const primaryButton = "inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A1A1A] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50";
 export const secondaryButton = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-3 py-2 text-xs font-semibold text-[#5F4C34] transition hover:border-[#B99B70] disabled:cursor-not-allowed disabled:opacity-50";
@@ -13,6 +14,12 @@ export const labelClass = "block text-xs font-semibold text-[#5F4C34]";
 export const ROLE_LABELS: Record<BoardRole, string> = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
 export const ROLE_ABILITIES = { editor: "can see outfits, comment and add their own outfits", viewer: "can see outfits and comment" };
 
+class BoardRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function boardRequest<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(`/api/boards${path}`, {
     method,
@@ -21,7 +28,7 @@ export async function boardRequest<T>(path: string, method = "GET", body?: unkno
   }).catch(() => null);
   if (!response) throw new Error("Could not reach TheLook. Check your connection and try again.");
   const payload = await response.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!response.ok || !payload) throw new Error(payload?.error ?? "Something went wrong. Please try again.");
+  if (!response.ok || !payload) throw new BoardRequestError(payload?.error ?? "Something went wrong. Please try again.", response.status);
   return payload;
 }
 
@@ -29,7 +36,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** A failed reload drops the old data, so someone removed from a board stops seeing it. */
 export function useBoardData<T>(path: string) {
-  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
+  const [state, setState] = useState<{ data: T | null; error: string | null; status?: number }>({ data: null, error: null });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
 
@@ -37,7 +44,7 @@ export function useBoardData<T>(path: string) {
     let active = true;
     boardRequest<T>(path).then(
       (data) => { if (active) setState({ data, error: null }); },
-      (error) => { if (active) setState({ data: null, error: messageOf(error) }); },
+      (error) => { if (active) setState({ data: null, error: messageOf(error), status: error instanceof BoardRequestError ? error.status : undefined }); },
     );
     return () => { active = false; };
   }, [path, version]);
@@ -66,8 +73,10 @@ export function ErrorNote({ children }: { children: ReactNode }) {
   return children ? <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">{children}</p> : null;
 }
 
-export function LoadState({ error, onRetry }: { error: string | null; onRetry: () => void }) {
+/** Pass `status` only inside the workspace: the account prompt links to its `?auth` dialog. */
+export function LoadState({ error, status, onRetry }: { error: string | null; status?: number; onRetry: () => void }) {
   if (!error) return <p role="status" className="flex items-center gap-2 py-6 text-sm text-[#8A8480]"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading…</p>;
+  if (status === 401 || status === 403) return <AccountPrompt message={error} status={status} />;
   return <div><ErrorNote>{error}</ErrorNote><button type="button" onClick={onRetry} className={`${secondaryButton} mt-3`}>Try again</button></div>;
 }
 

@@ -13,14 +13,14 @@ import { boardRequest, ConfirmButton, ErrorNote, fieldClass, labelClass, LoadSta
 type Tab = "outfits" | "people";
 
 export default function BoardView({ boardId, manualOutfits, onBack }: { boardId: string; manualOutfits: SavedLook[]; onBack: () => void }) {
-  const { data, error, reload } = useBoardData<{ board: BoardDetail }>(`/${encodeURIComponent(boardId)}`);
+  const { data, error, status, reload } = useBoardData<{ board: BoardDetail }>(`/${encodeURIComponent(boardId)}`);
   const [tab, setTab] = useState<Tab>("outfits");
   const [openLookId, setOpenLookId] = useState<string | null>(null);
   const [mode, setMode] = useState<"view" | "add" | "edit">("view");
 
   const back = (label: string, onClick: () => void) => <button type="button" onClick={onClick} className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#5F4C34] hover:text-[#1A1A1A]"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{label}</button>;
 
-  if (!data) return <div>{back("All boards", onBack)}<LoadState error={error} onRetry={reload} /></div>;
+  if (!data) return <div>{back("All boards", onBack)}<LoadState error={error} status={status} onRetry={reload} /></div>;
   const { board } = data;
   const isOwner = board.role === "owner";
   const names = new Map(board.members.map((member) => [member.userId, member.displayName]));

@@ -5,6 +5,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, Download, Plus } from "lucide-
 import {
   addDays, addMonths, buildPackingList, daysInRange, formatDate, localToday, monthRange, weekRange, type PlannedOutfit,
 } from "@/lib/planned-outfits";
+import AccountPrompt from "../AccountPrompt";
 import PanelFrame from "../PanelFrame";
 import type { SavedLook } from "../Lookbook";
 import MonthGrid from "./MonthGrid";
@@ -57,7 +58,6 @@ export default function CalendarPanel({ looks, initialLookId, onClose }: { looks
     for (const plan of plans) byDate.set(plan.date, [...(byDate.get(plan.date) ?? []), plan]);
     return byDate;
   }, [plans]);
-  const needsAccount = error?.status === 401 || error?.status === 403;
   const canPlan = looks.length > 0;
 
   // The control that had focus is gone after these actions, so hand focus to the period title.
@@ -100,15 +100,7 @@ export default function CalendarPanel({ looks, initialLookId, onClose }: { looks
   }
 
   function renderContent() {
-    if (needsAccount) {
-      return (
-        <div className="rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0] p-6 text-center">
-          <p className="text-sm">{error.message}</p>
-          {/* Not a Link: the workspace reads ?auth only when it mounts, so this needs a full page load. */}
-          <a href={error.status === 403 ? "?auth=create" : "?auth=signin"} className="mt-4 inline-flex h-10 items-center rounded-xl bg-[#1A1A1A] px-4 text-xs font-semibold text-white">{error.status === 403 ? "Create an account" : "Sign in"}</a>
-        </div>
-      );
-    }
+    if (error?.status === 401 || error?.status === 403) return <AccountPrompt message={error.message} status={error.status} />;
     if (editor) {
       return (
         <PlanForm

@@ -8,11 +8,11 @@ import { OutfitThumbnail } from "./AddOutfit";
 import { AudienceNotice, boardRequest, ErrorNote, fieldClass, labelClass, LoadState, primaryButton, ROLE_LABELS, secondaryButton, useAction, useBoardData } from "./shared";
 
 export default function BoardList({ lookToAdd, onCancelAdd, onOpen }: { lookToAdd: SavedLook | null; onCancelAdd: () => void; onOpen: (boardId: string) => void }) {
-  const { data, error, reload } = useBoardData<{ boards: BoardSummary[] }>("");
+  const { data, error, status, reload } = useBoardData<{ boards: BoardSummary[] }>("");
   const [creating, setCreating] = useState(false);
   const adding = useAction();
 
-  if (!data) return <LoadState error={error} onRetry={reload} />;
+  if (!data) return <LoadState error={error} status={status} onRetry={reload} />;
   const boards = lookToAdd ? data.boards.filter((board) => canAddLooks(board.role)) : data.boards;
 
   function choose(board: BoardSummary) {
