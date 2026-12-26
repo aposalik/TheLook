@@ -350,6 +350,12 @@ Apply the versioned SQL migrations located in `supabase/migrations/`:
 3. `20261028152000_wardrobe_item_semantics.sql` (Rich garment physical semantics)
 4. `20261028154500_outfit_feedback.sql` (User preference and rating feedback persistence)
 5. `20261125231500_admin_control_room.sql` (Service-role-only privileged action audit trail)
+6. `20261226120000_quota_hardening.sql` (Server-only quota functions, locking, retries, and stale-job expiry)
+7. `20261226121000_api_rate_limits.sql` (Hourly request limits for the Gemini and image-fetch routes)
+
+Apply all of them **before** deploying the matching app version. The guarded routes return `503` when the rate-limit function or `RATE_LIMIT_HASH_SECRET` is missing.
+
+With Docker running, `supabase start` followed by `supabase test db` runs the RLS and quota tests locally. CI runs the same tests.
 
 See [`ADMIN.md`](ADMIN.md) for control-room access, safety, and production acceptance guidance.
 
@@ -402,6 +408,7 @@ TheLook/
 │   │   └── recommendation-fixtures.json # Golden evaluation test cases
 │   └── package.json
 ├── supabase/
+│   ├── tests/                      # pgTAP tests for RLS and quotas
 │   └── migrations/                 # PostgreSQL schemas, RLS, & stored procedures
 ├── _analysis/                      # Mathematical formulation & grammar specs
 └── README.md
@@ -414,8 +421,12 @@ TheLook/
 - **Row-Level Security (RLS)**: Enforced across all PostgreSQL tables. Users can strictly only read and write their own wardrobe items, avatars, and render jobs.
 - **Private Storage**: Avatars and renders are isolated in non-public Supabase storage buckets (`{bucket}/{user_id}/{file_id}.jpg`). Ephemeral signed URLs expire after 60 minutes.
 - **Zero-Trust Client Boundary**: The client cannot alter render paths, bypass quota counters, or supply forged user IDs.
-- **Atomic Quota Reservation**: Prevents race conditions during concurrent **Show On Me** requests via PostgreSQL row locking (`SELECT FOR UPDATE`).
-- **Render Caching & Fingerprinting**: Every look computes a cryptographic hash of `(avatar_id + sorted(item_ids))`. Identical requests return instant cached renders without deducting credits or re-invoking YouCam.
+- **Atomic Quota Reservation**: Every quota function locks one settings row first (`SELECT FOR UPDATE`), so parallel **Show On Me** requests cannot exceed a limit. The functions are executable by the service role only.
+- **Retries & Stale Jobs**: Failed renders are refunded and can be retried, up to three failures per day that cost units. Jobs left unfinished for 10 minutes are failed and refunded at the next reservation.
+- **Unit Accounting**: Each accepted Cloth-v4 task counts as 2 YouCam units, even if a later step of the render fails. Tasks that YouCam itself reports as failed are not counted, because it returns those units.
+- **Render Caching & Fingerprinting**: Every look is identified by a SHA-256 hash of the pipeline version, the photo bytes, and the item IDs and images. Identical requests return the stored render without using quota or calling YouCam.
+- **Safe Image Fetching**: Client-supplied image URLs are checked against private and reserved networks at connection time and on every redirect, with limits on size, time, and content type.
+- **API Rate Limits**: Gemini and image-fetch routes require a session (guest sessions included) and are limited per user and per hashed IP each hour.
 - **Client-Side Image Optimization**: Background removal and compression run in WebAssembly/Canvas prior to upload, preventing local storage exhaustion and reducing network egress.
 
 ---

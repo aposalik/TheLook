@@ -15,7 +15,7 @@ export async function loadLearningEvents(
     .from("outfit_learning_events")
     .select("id, event_type, item_ids, roles, hard_valid, created_at")
     .eq("user_id", userId)
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
     .limit(Math.max(1, Math.min(limit, 200)));
   if (error) throw new Error(`loadLearningEvents: ${error.message}`);
 

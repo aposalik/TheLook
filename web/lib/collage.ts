@@ -1,10 +1,8 @@
 // Build one worn-reference image for layered upper garments. A second upper-body
 // VTO pass replaces the first; one composite reference preserves the layers.
 import sharp from "sharp";
-import path from "path";
-import { readFile } from "node:fs/promises";
+import { fetchRemoteImage, isRemoteUrl, readPublicImage } from "./remote-image";
 
-const CUTOUTS = path.join(process.cwd(), "public", "cutouts");
 const W = 768, H = 1024;
 
 export type CollageInput = string | { id: string; image?: string };
@@ -34,15 +32,11 @@ export function upperCollageLayout(count: number, _width = W, _height = H): Uppe
 }
 
 async function bytesFor(input: CollageInput): Promise<Buffer> {
-  if (typeof input === "string") return readFile(path.join(CUTOUTS, `${input}.png`));
+  if (typeof input === "string") return readPublicImage(`cutouts/${input}.png`);
   if (input.image?.startsWith("data:image/")) return Buffer.from(input.image.split(",").pop()!, "base64");
-  if (input.image?.startsWith("http://") || input.image?.startsWith("https://")) {
-    const res = await fetch(input.image);
-    if (!res.ok) throw new Error(`Could not fetch garment image: ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
-  }
-  if (input.image?.startsWith("/")) return readFile(path.join(process.cwd(), "public", input.image.replace(/^\/+/, "")));
-  return readFile(path.join(CUTOUTS, `${input.id}.png`));
+  if (isRemoteUrl(input.image)) return (await fetchRemoteImage(input.image!)).bytes;
+  if (input.image?.startsWith("/")) return readPublicImage(input.image);
+  return readPublicImage(`cutouts/${input.id}.png`);
 }
 
 /**

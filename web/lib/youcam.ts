@@ -104,6 +104,12 @@ export type ClothParams = {
   garment_category: "upper_body" | "lower_body" | "full_body";
 };
 
+/** What Perfect Corp bills per Cloth-v4 task, taken from the account's credit history. */
+export const CLOTH_V4_UNITS = 2;
+
+/** YouCam gave up on the task. It returns the units in this case, unlike after a timeout on our side. */
+export class ClothTaskFailedError extends Error {}
+
 export async function runCloth(params: ClothParams): Promise<string> {
   const r = await fetchYouCam("Cloth-v4 task creation", `${BASE}/s2s/v2.0/task/cloth-v4`, {
     method: "POST",
@@ -133,7 +139,7 @@ export async function pollCloth(taskId: string, timeoutMs = 180_000, intervalMs 
     const d = (await r.json()).data ?? {};
     if (d.results?.url) return d.results.url as string;
     if (d.task_status === "error" || d.task_status === "failed")
-      throw new Error(`task failed: ${JSON.stringify(d).slice(0, 200)}`);
+      throw new ClothTaskFailedError(`task failed: ${JSON.stringify(d).slice(0, 200)}`);
     await new Promise((res) => setTimeout(res, intervalMs));
   }
   throw new Error("poll timeout");
