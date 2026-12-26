@@ -2,15 +2,23 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bookmark, Download, Settings, X } from "lucide-react";
+import { Bookmark, CalendarDays, Download, LayoutGrid, PackageSearch, Settings, UsersRound, X } from "lucide-react";
+import type { WorkspaceTool } from "@/lib/workspace";
 
 type ProductMode = "fitting" | "studio";
+
+const TOOLS = [
+  { id: "calendar", label: "Outfit calendar", description: "Plan looks by day with weather.", icon: CalendarDays },
+  { id: "boards", label: "Boards", description: "Share outfits with a stylist or client.", icon: UsersRound },
+  { id: "gaps", label: "Wardrobe gaps", description: "Find the piece that unlocks most outfits.", icon: PackageSearch },
+] as const;
 
 type Props = {
   mode: ProductMode;
   onModeChange: (mode: ProductMode) => void;
   savedCount: number;
   onLookbookClick: () => void;
+  onToolOpen: (tool: WorkspaceTool) => void;
   soundEnabled: boolean;
   onSoundToggle: () => void;
   locationPromptEnabled: boolean;
@@ -28,6 +36,7 @@ export default function TopBar({
   onModeChange,
   savedCount,
   onLookbookClick,
+  onToolOpen,
   soundEnabled,
   onSoundToggle,
   locationPromptEnabled,
@@ -40,6 +49,7 @@ export default function TopBar({
   onExport,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-[70] border-b border-[#E8E3DB] bg-[#F7F5F0]/95 backdrop-blur-md">
@@ -112,6 +122,31 @@ export default function TopBar({
                       <span aria-hidden="true" className="text-[#8A8480]">→</span>
                     </Link>
                   </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setToolsOpen((open) => !open)}
+              aria-expanded={toolsOpen}
+              aria-label="Planning tools"
+              className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-sm font-medium shadow-sm transition active:scale-95 sm:px-3 ${toolsOpen ? "border-[#C4A882] bg-[#1A1A1A] text-white" : "border-[#E8E3DB] bg-white text-[#1A1A1A] hover:border-[#C4A882]"}`}
+            >
+              <LayoutGrid aria-hidden="true" className="h-4 w-4" /><span className="hidden lg:inline">Plan</span>
+            </button>
+            {toolsOpen && (
+              <>
+                <button type="button" aria-label="Close planning tools" className="fixed inset-0 z-40 cursor-default" onClick={() => setToolsOpen(false)} />
+                <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[#E8E3DB] bg-white p-2 text-[#1A1A1A] shadow-xl">
+                  {TOOLS.map(({ id, label, description, icon: Icon }) => (
+                    <button key={id} type="button" onClick={() => { setToolsOpen(false); onToolOpen(id); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-[#F7F5F0]">
+                      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-[#8D714F]" />
+                      <span><span className="block text-xs font-semibold">{label}</span><span className="mt-0.5 block text-[11px] leading-snug text-[#8A8480]">{description}</span></span>
+                    </button>
+                  ))}
                 </div>
               </>
             )}

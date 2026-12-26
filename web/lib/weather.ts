@@ -77,31 +77,35 @@ export async function reverseGeocode(lat: number, lon: number): Promise<string> 
   return `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
 }
 
-export async function forecast(lat: number, lon: number, date: string): Promise<DayForecast | null> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weathercode&timezone=auto&start_date=${date}&end_date=${date}`;
-  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-  if (!res.ok) return null;
-  const data = await res.json() as {
-    current?: {
-      temperature_2m?: number;
-      weather_code?: number;
-    };
-    daily?: {
-      time: string[];
-      temperature_2m_max: number[];
-      temperature_2m_min: number[];
-      weathercode: number[];
-    };
-  };
+type ForecastResponse = {
+  utc_offset_seconds?: number;
+  current?: { temperature_2m?: number; weather_code?: number };
+  daily?: { time: string[]; temperature_2m_max: number[]; temperature_2m_min: number[]; weathercode: number[] };
+};
+
+/**
+ * Open-Meteo always returns `current` for right now, whichever date was asked for.
+ * Only let it describe the day when that day is today at the forecast location.
+ */
+export function parseDayForecast(data: ForecastResponse, now = new Date()): DayForecast | null {
   const d = data.daily;
   if (!d?.time?.length) return null;
-  const code = data.current?.weather_code ?? d.weathercode[0] ?? 0;
+  const localToday = new Date(now.getTime() + (data.utc_offset_seconds ?? 0) * 1000).toISOString().slice(0, 10);
+  const current = d.time[0] === localToday ? data.current : undefined;
+  const code = current?.weather_code ?? d.weathercode[0] ?? 0;
   return {
     date: d.time[0]!,
     tempMin: Math.round(d.temperature_2m_min[0]!),
     tempMax: Math.round(d.temperature_2m_max[0]!),
-    tempCurrent: typeof data.current?.temperature_2m === "number" ? Math.round(data.current.temperature_2m) : undefined,
+    tempCurrent: typeof current?.temperature_2m === "number" ? Math.round(current.temperature_2m) : undefined,
     condition: WMO[code] ?? "Clear sky",
     weatherCode: code,
   };
+}
+
+export async function forecast(lat: number, lon: number, date: string): Promise<DayForecast | null> {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weathercode&timezone=auto&start_date=${date}&end_date=${date}`;
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (!res.ok) return null;
+  return parseDayForecast(await res.json() as ForecastResponse);
 }

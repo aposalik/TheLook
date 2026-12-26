@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- private signed previews use runtime URLs */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Pencil, Shirt, Trash2, X } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Link2, Pencil, Shirt, Trash2, UsersRound, X, type LucideIcon } from "lucide-react";
 import type { Item } from "@/lib/recommend";
 
 export type SavedLook = {
@@ -24,11 +24,12 @@ export type SavedLook = {
 type Collection = "fitting" | "manual";
 
 export default function Lookbook({
-  open, looks, onClose, onOpen, onWear, onRemove, onEdit, hasMore, loadingMore, onLoadMore,
+  open, looks, onClose, onOpen, onWear, onRemove, onEdit, onShare, onPlan, onAddToBoard, hasMore, loadingMore, onLoadMore,
 }: {
   open: boolean; looks: SavedLook[]; onClose: () => void;
   onOpen: (look: SavedLook) => void; onWear: (look: SavedLook) => void; onRemove: (id: string) => void;
   onEdit?: (look: SavedLook) => void;
+  onShare?: (look: SavedLook) => void; onPlan?: (look: SavedLook) => void; onAddToBoard?: (look: SavedLook) => void;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
   const [collection, setCollection] = useState<Collection>("fitting");
@@ -119,6 +120,12 @@ export default function Lookbook({
                   ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                   {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-10 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
                   <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
+                  <div className="mt-1.5 flex gap-1.5">
+                    {onPlan && <LookAction label="Plan" icon={CalendarPlus} onClick={() => onPlan(look)} />}
+                    {/* Fitting Room Looks are photos of the user, so only Manual Outfits can leave the account. */}
+                    {onShare && look.origin === "manual" && <LookAction label="Share" icon={Link2} onClick={() => onShare(look)} />}
+                    {onAddToBoard && look.origin === "manual" && <LookAction label="Board" icon={UsersRound} onClick={() => onAddToBoard(look)} />}
+                  </div>
                 </article>
               ))}
               {hasMore && <button type="button" onClick={() => void onLoadMore()} disabled={loadingMore} className="col-span-2 rounded-2xl border border-[#D9C6A8] bg-[#FBF8F1] px-4 py-3 text-xs font-semibold text-[#5F4C34] transition hover:border-[#B99B70] disabled:cursor-wait disabled:opacity-60">{loadingMore ? "Loading more…" : `Load more ${collection === "manual" ? "Manual Outfits" : "Fitting Room Looks"}`}</button>}
@@ -159,5 +166,13 @@ export default function Lookbook({
         </div>
       )}
     </>
+  );
+}
+
+function LookAction({ label, icon: Icon, onClick }: { label: string; icon: LucideIcon; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#E8E3DB] bg-white px-1 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]">
+      <Icon aria-hidden="true" className="h-3 w-3" />{label}
+    </button>
   );
 }

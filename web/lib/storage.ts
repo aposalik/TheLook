@@ -5,6 +5,8 @@
  */
 import { createClient } from "@supabase/supabase-js";
 
+export type StorageBucket = "avatars" | "wardrobe" | "renders" | "look-previews" | "shared-previews";
+
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -29,7 +31,7 @@ async function withStorageRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<
 
 /** Upload bytes to a private bucket. Overwrites if the path already exists. */
 export async function uploadToStorage(
-  bucket: "avatars" | "wardrobe" | "renders" | "look-previews",
+  bucket: StorageBucket,
   path: string,
   data: Buffer,
   contentType: string,
@@ -46,7 +48,7 @@ export async function uploadToStorage(
 
 /** Generate a signed URL valid for the given number of seconds (default 1 hour). */
 export async function signedUrl(
-  bucket: "avatars" | "wardrobe" | "renders" | "look-previews",
+  bucket: StorageBucket,
   path: string,
   expiresIn = 3600,
 ): Promise<string> {
@@ -60,7 +62,7 @@ export async function signedUrl(
 
 /** Generate signed URLs in one Storage request. Missing objects are omitted. */
 export async function signedUrls(
-  bucket: "avatars" | "wardrobe" | "renders" | "look-previews",
+  bucket: StorageBucket,
   paths: string[],
   expiresIn = 3600,
 ): Promise<Map<string, string>> {
@@ -77,12 +79,22 @@ export async function signedUrls(
 
 /** Delete an object from a private bucket. Silently ignores not-found. */
 export async function deleteFromStorage(
-  bucket: "avatars" | "wardrobe" | "renders" | "look-previews",
+  bucket: StorageBucket,
   path: string,
 ): Promise<void> {
   await withStorageRetry(async () => {
     const supabase = serviceClient();
     const { error } = await supabase.storage.from(bucket).remove([path]);
     if (error) throw new Error(`Storage delete failed (${bucket}/${path}): ${error.message}`);
+  });
+}
+
+/** Read an object's bytes from a private bucket. */
+export async function downloadFromStorage(bucket: StorageBucket, path: string): Promise<Buffer> {
+  return withStorageRetry(async () => {
+    const supabase = serviceClient();
+    const { data, error } = await supabase.storage.from(bucket).download(path);
+    if (error || !data) throw new Error(`Storage download failed (${bucket}/${path}): ${error?.message}`);
+    return Buffer.from(await data.arrayBuffer());
   });
 }
