@@ -1,6 +1,6 @@
 /**
  * Session and rate-limit checks for routes that call Gemini or fetch remote URLs.
- * Guests are real (anonymous) Supabase users, so guest features keep working.
+ * proxy.ts already rejects signed-out and guest requests to every API route.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -9,8 +9,8 @@ import { hashIp, trustedIp } from "@/lib/quota";
 
 const WINDOW_SECONDS = 3600;
 
-// Requests per hour. The IP limit exists because a new guest session is free to
-// create; it is higher so people sharing a network do not block each other.
+// Requests per hour. The IP limit exists because one person can create several
+// accounts; it is higher so people sharing a network do not block each other.
 const LIMITS = {
   chat: { user: 30, ip: 90 },
   rerank: { user: 60, ip: 180 },
@@ -57,11 +57,11 @@ export async function enforceRateLimit(
   );
 }
 
-/** Require any signed-in user, guests included, and count the request. */
+/** Require a signed-in account and count the request. */
 export async function guardApiRequest(req: NextRequest, bucket: RateLimitBucket): Promise<NextResponse | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
+  if (error || !data.user || data.user.is_anonymous) {
     return NextResponse.json({ error: "Your session has expired. Reload the page and try again." }, { status: 401 });
   }
   return enforceRateLimit(req, bucket, data.user.id);

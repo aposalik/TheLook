@@ -60,7 +60,7 @@ flowchart TB
     end
 
     subgraph Security["Zero-Trust Security & Quota Perimeter"]
-        AUTH["Supabase Auth (Anonymous, Email, Google)"]
+        AUTH["Supabase Auth (Email, Google)"]
         QUOTA["Atomic Quota & Velocity Engine\n(Daily Caps, Fingerprint Cache, HMAC IP)"]
         STORAGE["Private Supabase Storage\n(avatars/ · wardrobe/ · renders/)"]
         POSTGRES["PostgreSQL with Strict RLS\n(Metadata, Ownership, Feedback History)"]
@@ -455,7 +455,7 @@ TheLook/
 - **Unit Accounting**: Each accepted Cloth-v4 task counts as 2 YouCam units, even if a later step of the render fails. Tasks that YouCam itself reports as failed are not counted, because it returns those units.
 - **Render Caching & Fingerprinting**: Every look is identified by a SHA-256 hash of the pipeline version, the photo bytes, and the item IDs and images. Identical requests return the stored render without using quota or calling YouCam.
 - **Safe Image Fetching**: Client-supplied image URLs are checked against private and reserved networks at connection time and on every redirect, with limits on size, time, and content type.
-- **API Rate Limits**: Gemini and image-fetch routes require a session (guest sessions included) and are limited per user and per hashed IP each hour.
+- **API Rate Limits**: Every API route requires a signed-in account; `proxy.ts` rejects signed-out and guest requests. Gemini and image-fetch routes are also limited per user and per hashed IP each hour.
 - **Client-Side Image Optimization**: Background removal and compression run in WebAssembly/Canvas prior to upload, preventing local storage exhaustion and reducing network egress.
 
 ---

@@ -35,7 +35,7 @@ function toSavedLook(look: SavedLookFeedItem, byId: Map<string, Item>): SavedLoo
 }
 
 export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item[]; initialMode: ProductMode }) {
-  const { user, isGuest, isVerifiedAccount } = useAuth();
+  const { user } = useAuth();
   const sounds = useSoundEffects();
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const savedLooksFeed = useSavedLooksFeed(user?.id);
@@ -43,15 +43,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const studioRef = useRef<OutfitStudioHandle>(null);
   const [mode, setMode] = useState<ProductMode>(initialMode);
   const [lookbookOpen, setLookbookOpen] = useState(false);
-  const [authInitialMode] = useState<"sign-in" | "create">(() => {
-    if (typeof window === "undefined") return "sign-in";
-    return new URLSearchParams(window.location.search).get("auth") === "create" ? "create" : "sign-in";
-  });
-  const [accountOpen, setAccountOpen] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const param = new URLSearchParams(window.location.search).get("auth");
-    return param === "signin" || param === "create";
-  });
+  const [accountOpen, setAccountOpen] = useState(false);
   const [openTool, setOpenTool] = useState<OpenTool | null>(() => {
     if (typeof window === "undefined") return null;
     const tool = workspaceToolFromParam(new URLSearchParams(window.location.search).get("tool"));
@@ -93,8 +85,8 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (["auth", "tool"].some((key) => params.has(key))) {
-      ["auth", "tool"].forEach((key) => params.delete(key));
+    if (params.has("tool")) {
+      params.delete("tool");
       const nextSearch = params.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
       window.history.replaceState({}, "", nextUrl);
@@ -183,8 +175,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
           setLocationPromptEnabled(enabled);
           try { window.localStorage.setItem(LOCATION_PROMPT_KEY, String(enabled)); } catch { /* best effort */ }
         }}
-        accountLabel={isVerifiedAccount ? (user?.email ?? "Account") : "Guest wardrobe"}
-        isGuest={isGuest}
+        accountLabel={user?.email ?? "Account"}
         onAccountClick={() => setAccountOpen(true)}
         exportDisabled={!activeExport.available}
         exportBusy={activeExport.busy}
@@ -225,7 +216,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
       {sharingLook && <ShareLookDialog look={sharingLook} onClose={closeShare} />}
       {openTool?.tool === "calendar" && <CalendarPanel looks={savedLooks} initialLookId={openTool.lookId} onClose={closeTool} />}
       {openTool?.tool === "gaps" && <WardrobeGapsPanel onClose={closeTool} />}
-      {accountOpen && <AuthDialog key={authInitialMode} open initialMode={authInitialMode} onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AuthDialog open onClose={() => setAccountOpen(false)} />}
 
       {studioSeed && (
         <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
