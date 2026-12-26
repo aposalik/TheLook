@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
 import SignInScreen from "./SignInScreen";
 
@@ -10,11 +11,25 @@ const AUTH_PARAMS = ["auth", "auth_error"];
 const LINK_FAILED = "That sign-in link didn’t complete. If you were confirming your email, sign in below.";
 
 export default function AuthGate({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<LoadingScreen />}><Gate>{children}</Gate></Suspense>;
+}
+
+function LoadingScreen() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-[#F7F5F0] px-6">
+      <p role="status" className="text-sm text-[#5F5954]">Loading…</p>
+    </main>
+  );
+}
+
+function Gate({ children }: { children: ReactNode }) {
   const { configured, loading, user } = useAuth();
-  const [entry] = useState(() => {
-    const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
-    return { mode: params.get("auth") === "create" ? "create" as const : "sign-in" as const, failed: params.has("auth_error") };
-  });
+  // Not window.location: on a client navigation it still holds the previous page's URL at this point.
+  const params = useSearchParams();
+  const [entry] = useState(() => ({
+    mode: params.get("auth") === "create" ? "create" as const : "sign-in" as const,
+    failed: params.has("auth_error"),
+  }));
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -37,14 +52,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (loading) {
-    return (
-      <main className="grid min-h-dvh place-items-center bg-[#F7F5F0] px-6">
-        <p role="status" className="text-sm text-[#5F5954]">Loading…</p>
-      </main>
-    );
-  }
-
+  if (loading) return <LoadingScreen />;
   if (user) return children;
 
   return <SignInScreen initialMode={entry.mode} notice={entry.failed ? LINK_FAILED : undefined} />;
