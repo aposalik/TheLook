@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   web:
-    name: Lint, typecheck, and build
+    name: Lint, typecheck, test, and build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,5 +43,26 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Test
+        run: npm run test:recommend
+
       - name: Build
         run: npm run build
+
+  database:
+    name: Migrations and database tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.120.0
+
+      - name: Start Postgres and apply all migrations
+        run: supabase db start
+
+      - name: Run database tests
+        run: supabase test db
