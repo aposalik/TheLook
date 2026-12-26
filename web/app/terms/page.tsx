@@ -45,8 +45,8 @@ export default function TermsOfServicePage() {
             <h2 className="text-base font-bold text-[#1A1A1A]">1. Service Overview</h2>
             <p className="mt-2">
               TheLook provides digital wardrobe management, deterministic and AI-assisted outfit styling, the Outfit
-              Studio collage canvas, and AI virtual try-on previews. By accessing or using TheLook, you agree to these
-              terms.
+              Studio collage canvas, and AI virtual try-on previews. You need an account to
+              use the app. By accessing or using TheLook, you agree to these terms.
             </p>
           </section>
 
@@ -64,7 +64,7 @@ export default function TermsOfServicePage() {
             <p className="mt-2">
               Wardrobe organization, outfit generation, and Outfit Studio editing are unmetered for normal personal use.
               New AI virtual try-on renders require a verified account and are subject to daily per-user limits (2 new
-              uncached renders per UTC day on Free Verified) as well as global platform safety budgets. Automated
+              uncached renders per UTC day on the Free plan) as well as global platform safety budgets. Automated
               scraping, multi-account quota circumvention, or credential abuse may result in account suspension.
             </p>
           </section>

@@ -18,57 +18,37 @@ type AuthContextValue = {
   session: Session | null;
   loading: boolean;
   configured: boolean;
+  /** Always false: guest access was removed. Kept until the remaining guest branches are deleted. */
   isGuest: boolean;
+  /** This browser still holds a guest session from before accounts were required. */
+  hasGuestSession: boolean;
   isVerifiedAccount: boolean;
   signInWithEmail: (credentials: EmailCredentials) => Promise<AuthResult>;
   signUpWithEmail: (credentials: EmailCredentials) => Promise<AuthResult>;
-  startGuest: (captchaToken?: string) => Promise<AuthResult>;
   signInWithGoogle: () => Promise<AuthResult>;
-  signOutToGuest: () => Promise<AuthResult>;
+  signOut: () => Promise<AuthResult>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const supabase = useMemo(() => (isSupabaseConfigured ? createClient() : null), []);
-  const [session, setSession] = useState<Session | null>(null);
+  const [storedSession, setStoredSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
-
-  const createGuest = useCallback(async (captchaToken?: string) => {
-    if (!supabase) return { error: "Supabase is not configured." };
-    const { error } = await supabase.auth.signInAnonymously(
-      captchaToken ? { options: { captchaToken } } : undefined,
-    );
-    return { error: error?.message ?? null };
-  }, [supabase]);
 
   useEffect(() => {
     if (!supabase) return;
     let active = true;
 
-    void (async () => {
-      const { data, error } = await supabase.auth.getSession();
+    void supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      if (error) {
-        setLoading(false);
-        return;
-      }
-      if (data.session) {
-        setSession(data.session);
-        setLoading(false);
-        return;
-      }
-      if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) {
-        setLoading(false);
-        return;
-      }
-      const guestResult = await createGuest();
-      if (active && guestResult.error) setLoading(false);
-    })();
+      setStoredSession(data.session);
+      setLoading(false);
+    });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, nextSession: Session | null) => {
       if (!active) return;
-      setSession(nextSession);
+      setStoredSession(nextSession);
       setLoading(false);
     });
 
@@ -76,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [createGuest, supabase]);
+  }, [supabase]);
 
   const signInWithEmail = useCallback(async ({ email, password, captchaToken }: EmailCredentials): Promise<AuthResult> => {
     if (!supabase) return { error: "Supabase is not configured." };
@@ -120,20 +100,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null };
   }, [supabase]);
 
-  const signOutToGuest = useCallback(async (): Promise<AuthResult> => {
+  const signOut = useCallback(async (): Promise<AuthResult> => {
     if (!supabase) return { error: "Supabase is not configured." };
-    setLoading(true);
     const { error } = await supabase.auth.signOut();
-    if (error) {
-      setLoading(false);
-      return { error: error.message };
-    }
-    return createGuest();
-  }, [createGuest, supabase]);
+    return { error: error?.message ?? null };
+  }, [supabase]);
 
+  // A guest session counts as signed out, but stays in place until the person signs in: it is the
+  // only way back to that guest's data.
+  const hasGuestSession = Boolean(storedSession?.user.is_anonymous);
+  const session = hasGuestSession ? null : storedSession;
   const user = session?.user ?? null;
-  const isGuest = Boolean(user?.is_anonymous);
-  const isVerifiedAccount = Boolean(user && !user.is_anonymous && (user.email_confirmed_at || user.app_metadata.provider === "google"));
+  const isVerifiedAccount = Boolean(user && (user.email_confirmed_at || user.app_metadata.provider === "google"));
 
   return (
     <AuthContext.Provider value={{
@@ -141,13 +119,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       configured: isSupabaseConfigured,
-      isGuest,
+      isGuest: false,
+      hasGuestSession,
       isVerifiedAccount,
-      startGuest: createGuest,
       signInWithEmail,
       signUpWithEmail,
       signInWithGoogle,
-      signOutToGuest,
+      signOut,
     }}>
       {children}
     </AuthContext.Provider>

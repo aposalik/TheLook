@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bookmark, CalendarDays, Download, LayoutGrid, PackageSearch, Settings, UsersRound, X } from "lucide-react";
+import { Bookmark, CalendarDays, Download, LayoutGrid, PackageSearch, Settings, UserRound, UsersRound, X } from "lucide-react";
 import type { WorkspaceTool } from "@/lib/workspace";
 
 type ProductMode = "fitting" | "studio";
@@ -24,7 +24,6 @@ type Props = {
   locationPromptEnabled: boolean;
   onLocationPromptToggle: (enabled: boolean) => void;
   accountLabel: string;
-  isGuest: boolean;
   onAccountClick: () => void;
   exportDisabled: boolean;
   exportBusy?: boolean;
@@ -42,7 +41,6 @@ export default function TopBar({
   locationPromptEnabled,
   onLocationPromptToggle,
   accountLabel,
-  isGuest,
   onAccountClick,
   exportDisabled,
   exportBusy = false,
@@ -161,7 +159,7 @@ export default function TopBar({
           </button>
 
           <button type="button" onClick={onAccountClick} title={accountLabel} aria-label={`Account: ${accountLabel}`} className="flex max-w-40 items-center gap-2 rounded-xl border border-[#E8E3DB] bg-white px-2.5 py-2 text-sm font-medium text-[#1A1A1A] shadow-sm transition hover:border-[#C4A882] active:scale-95 sm:px-3">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${isGuest ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
+            <UserRound aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span className="hidden truncate lg:inline">Account</span>
           </button>
 

@@ -64,11 +64,11 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-[#1A1A1A]">3. Guest Sessions vs. Permanent Accounts</h2>
+            <h2 className="text-base font-bold text-[#1A1A1A]">3. Accounts</h2>
             <p className="mt-2">
-              Anonymous Guest sessions and verified accounts (Google OAuth or verified email) intentionally use separate
-              identities and never merge data. Abandoned anonymous guest sessions and their associated files are
-              periodically purged during scheduled retention cleanup.
+              You need an account to use TheLook, created with Google or your email address. Your wardrobe, photos and
+              outfits belong to that account, and other people cannot see them unless you share something as described
+              in section 5. Guest sessions are no longer available.
             </p>
           </section>
 
@@ -84,17 +84,13 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-[#1A1A1A]">5. Links &amp; Boards You Choose to Share</h2>
+            <h2 className="text-base font-bold text-[#1A1A1A]">5. Links You Choose to Share</h2>
             <p className="mt-2">
               Outfits are private until you share them. If you create a link for a Manual Outfit, anyone who has that
               link can see a frozen copy of it: the outfit image, its title, and each garment&apos;s name, category and
               colour. They cannot see your name, your photos or the rest of your wardrobe. You can set an expiry or stop
               sharing at any time, and the link then stops working. To limit abuse, we count visits to shared links per
               minute using the same one-way hash of the visitor&apos;s IP address.
-            </p>
-            <p className="mt-2">
-              If you invite people to a board, its members can see frozen copies of the outfits added to it, the
-              comments, and your display name. They can never see your wardrobe.
             </p>
           </section>
 

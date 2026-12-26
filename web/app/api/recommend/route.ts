@@ -10,7 +10,7 @@ async function currentUserLearningEvents() {
     const { data } = await supabase.auth.getUser();
     return data.user ? await loadLearningEvents(supabase, data.user.id) : [];
   } catch {
-    // Recommendation remains available to guests and during migration rollout.
+    // Learned preferences are optional: recommendations still work without them.
     return [];
   }
 }

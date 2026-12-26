@@ -16,7 +16,7 @@ All migrations and their purpose are listed in the [main README](../README.md#3-
 - Server-controlled render settings
 - Private `avatars`, `wardrobe`, and `renders` Storage buckets
 - Database and Storage Row-Level Security policies
-- Automatic profile/preferences provisioning for anonymous and permanent auth users
+- Automatic profile/preferences provisioning for new auth users
 
 ## Ownership rule
 
@@ -30,7 +30,7 @@ renders/{user_id}/{render_job_id}.jpg
 
 RLS compares that owner to `auth.uid()`.
 
-Anonymous Supabase users and permanent users both use the `authenticated` PostgreSQL role, so the same ownership policies protect both.
+The app requires an account. Guest (anonymous) users created before that rule still hold the `authenticated` PostgreSQL role, so the same ownership policies protect their rows, but `web/proxy.ts` refuses their API requests.
 
 ## Local validation prerequisites
 
@@ -51,7 +51,7 @@ These commands only touch the local database. Apply migrations to the hosted pro
 
 ## Dashboard configuration required later
 
-- Enable Anonymous Sign-Ins.
+- Turn off Anonymous Sign-Ins. The app no longer creates guests, and leaving it on lets anyone create them directly through the Auth API.
 - Configure Google OAuth.
 - Configure verified-email authentication.
 - Keep every Storage bucket private: `avatars`, `wardrobe`, `renders`, `look-previews`, and `shared-previews`. The last one has no client policies; only server routes read it.
