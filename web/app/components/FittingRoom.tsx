@@ -331,7 +331,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
               body: JSON.stringify({
                 imageBase64: item.image,
                 itemId: item.id,
-                item,
+                // Already sent as imageBase64; twice could pass Vercel's 4.5 MB request limit.
+                item: { ...item, image: undefined },
               }),
             });
             if (!res.ok) {
