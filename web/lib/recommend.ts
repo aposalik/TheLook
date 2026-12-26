@@ -845,7 +845,7 @@ function chooseDistinctCandidate(
   })[0];
 }
 
-function isLoudUnEchoedShoe(shoe: Item, core: Item[]): boolean {
+export function isLoudUnEchoedShoe(shoe: Item, core: Item[]): boolean {
   const text = itemText(shoe);
   const isBrightNamed = /\bred\b|crimson|scarlet|pink|magenta|neon|orange|yellow|cobalt|bright|lime/.test(text);
   if (!isBrightNamed && shoe.color_role !== "accent") return false;

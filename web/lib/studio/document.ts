@@ -3,9 +3,12 @@ import {
   MAX_STUDIO_NODES,
   addGarment,
   createEditorState,
+  inferWearingRole,
   type StudioEditorState,
   type StudioNode,
 } from "./editor";
+
+export { inferWearingRole };
 
 export const STUDIO_SCHEMA_VERSION = 2 as const;
 export const STUDIO_ASPECT_RATIOS = ["4:5", "3:4", "1:1", "9:16"] as const;
@@ -70,7 +73,7 @@ export type StudioDocumentValidation = {
   errors: string[];
 };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -105,15 +108,6 @@ function snapshotItem(item: Item): StudioItemSnapshot {
   const snapshot = { ...item } as Record<string, unknown>;
   delete snapshot.image;
   return snapshot as StudioItemSnapshot;
-}
-
-export function inferWearingRole(item: Item): StudioWearingRole {
-  if (item.category === "bottom" || item.slot === "bottom") return "bottom";
-  if (item.category === "shoe" || item.slot === "shoe") return "shoe";
-  if (item.category === "accessory" || item.slot === "accessory") return "accessory";
-  if (item.layer === "outer" || item.slot === "outerwear") return "outer";
-  if (item.layer === "mid") return "mid";
-  return "base";
 }
 
 export function lookRoleToStudioRole(item: Item, role?: string): StudioWearingRole {
