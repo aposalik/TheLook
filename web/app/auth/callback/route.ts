@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 function safeNextPath(value: string | null) {
-  return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
+  return value?.startsWith("/") && !value.startsWith("//") ? value : "/app";
 }
 
 export async function GET(request: NextRequest) {
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     if (!error) return NextResponse.redirect(new URL(next, url.origin));
   }
 
-  const errorUrl = new URL("/", url.origin);
+  const errorUrl = new URL("/app", url.origin);
   errorUrl.searchParams.set("auth_error", "We could not complete sign-in. Please try again.");
   return NextResponse.redirect(errorUrl);
 }

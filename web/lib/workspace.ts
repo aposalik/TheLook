@@ -4,6 +4,6 @@ export function workspaceModeFromPath(pathname: string): WorkspaceMode {
   return pathname === "/studio" || pathname.startsWith("/studio/") ? "studio" : "fitting";
 }
 
-export function workspacePath(mode: WorkspaceMode): "/" | "/studio" {
-  return mode === "studio" ? "/studio" : "/";
+export function workspacePath(mode: WorkspaceMode): "/app" | "/studio" {
+  return mode === "studio" ? "/studio" : "/app";
 }

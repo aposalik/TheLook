@@ -1,6 +1,5 @@
-import { getCatalog } from "@/lib/recommend";
-import WorkspaceShell from "./components/WorkspaceShell";
+import LandingPage from "./components/marketing/LandingPage";
 
-export default function Home() {
-  return <WorkspaceShell catalog={getCatalog()} initialMode="fitting" />;
+export default function HomePage() {
+  return <LandingPage />;
 }

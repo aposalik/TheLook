@@ -7,7 +7,15 @@ import { googleOAuthEnabled } from "@/lib/supabase/config";
 
 type Mode = "sign-in" | "create";
 
-export default function AuthDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function AuthDialog({
+  open,
+  initialMode = "sign-in",
+  onClose,
+}: {
+  open: boolean;
+  initialMode?: Mode;
+  onClose: () => void;
+}) {
   const {
     user,
     isGuest,
@@ -17,7 +25,7 @@ export default function AuthDialog({ open, onClose }: { open: boolean; onClose: 
     signInWithGoogle,
     signOutToGuest,
   } = useAuth();
-  const [mode, setMode] = useState<Mode>("sign-in");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [guestConfirmed, setGuestConfirmed] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

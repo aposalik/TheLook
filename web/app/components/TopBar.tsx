@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Bookmark, Download, Settings, X } from "lucide-react";
 
 type ProductMode = "fitting" | "studio";
@@ -100,6 +101,16 @@ export default function TopBar({
                       checked={soundEnabled}
                       onChange={() => onSoundToggle()}
                     />
+                  </div>
+                  <div className="border-t border-[#E8E3DB] pt-3">
+                    <Link
+                      href="/"
+                      onClick={() => setSettingsOpen(false)}
+                      className="flex items-center justify-between rounded-xl bg-[#F7F5F0] px-3 py-2 text-xs font-semibold text-[#1A1A1A] transition hover:bg-[#EDE5D8]"
+                    >
+                      <span>Overview, Plans &amp; Limits</span>
+                      <span aria-hidden="true" className="text-[#8A8480]">→</span>
+                    </Link>
                   </div>
                 </div>
               </>

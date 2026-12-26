@@ -39,7 +39,15 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const studioRef = useRef<OutfitStudioHandle>(null);
   const [mode, setMode] = useState<ProductMode>(initialMode);
   const [lookbookOpen, setLookbookOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [authInitialMode] = useState<"sign-in" | "create">(() => {
+    if (typeof window === "undefined") return "sign-in";
+    return new URLSearchParams(window.location.search).get("auth") === "create" ? "create" : "sign-in";
+  });
+  const [accountOpen, setAccountOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const param = new URLSearchParams(window.location.search).get("auth");
+    return param === "signin" || param === "create";
+  });
   const [detailLook, setDetailLook] = useState<DetailLook | null>(null);
   const [studioSeed, setStudioSeed] = useState<StudioLookSeed | null>(null);
   const [fittingExport, setFittingExport] = useState<ExportState>({ available: false, busy: false });
@@ -71,6 +79,16 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
     const onPopState = () => setMode(workspaceModeFromPath(window.location.pathname));
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("auth")) {
+      params.delete("auth");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
   }, []);
 
   useEffect(() => {
@@ -183,7 +201,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
         onLoadMore={savedLooksFeed.loadMore}
       />
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}
-      {accountOpen && <AuthDialog open onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AuthDialog key={authInitialMode} open initialMode={authInitialMode} onClose={() => setAccountOpen(false)} />}
 
       {studioSeed && (
         <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
