@@ -10,6 +10,9 @@ type Props = {
   activeAvatarId: string | null;
   onSelectAvatar: (id: string) => void;
   onRemoveAvatar: (id: string) => void;
+  hasMoreAvatars: boolean;
+  isLoadingMoreAvatars: boolean;
+  onLoadMoreAvatars: () => void;
   onOpenUploadModal: () => void;
   onClose: () => void;
 };
@@ -20,6 +23,9 @@ export default function AvatarSettingsModal({
   activeAvatarId,
   onSelectAvatar,
   onRemoveAvatar,
+  hasMoreAvatars,
+  isLoadingMoreAvatars,
+  onLoadMoreAvatars,
   onOpenUploadModal,
   onClose,
 }: Props) {
@@ -190,6 +196,16 @@ export default function AvatarSettingsModal({
                 </div>
               );
             })
+          )}
+          {hasMoreAvatars && (
+            <button
+              type="button"
+              onClick={onLoadMoreAvatars}
+              disabled={isLoadingMoreAvatars}
+              className="w-full rounded-xl border border-[#E8E3DB] px-3 py-2 text-xs font-semibold text-[#1A1A1A] hover:border-[#1A1A1A] disabled:opacity-50"
+            >
+              {isLoadingMoreAvatars ? "Loading avatars…" : "Load more avatars"}
+            </button>
           )}
         </div>
 

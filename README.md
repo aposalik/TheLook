@@ -27,7 +27,7 @@ Furthermore, virtual try-on models (like YouCam Cloth-v4) operate on individual 
 
 **TheLook** solves these fundamental challenges through a four-stage hybrid architecture.
 
-For the current HackTown readiness audit, verified checks, blockers, and submission checklist, see [`PROJECT-STATUS.md`](PROJECT-STATUS.md). The proposed Canva-like manual outfit editor is specified in [`OUTFIT-STUDIO-ARCHITECTURE.md`](OUTFIT-STUDIO-ARCHITECTURE.md).
+For the current HackTown readiness audit, verified checks, blockers, and submission checklist, see [`PROJECT-STATUS.md`](PROJECT-STATUS.md). The manual outfit editor and its roadmap are specified in [`OUTFIT-STUDIO-ARCHITECTURE.md`](OUTFIT-STUDIO-ARCHITECTURE.md).
 
 
 ```
@@ -60,7 +60,7 @@ flowchart TB
     end
 
     subgraph Security["Zero-Trust Security & Quota Perimeter"]
-        AUTH["Supabase Auth (Anonymous, Email, Google)"]
+        AUTH["Supabase Auth (Email, Google)"]
         QUOTA["Atomic Quota & Velocity Engine\n(Daily Caps, Fingerprint Cache, HMAC IP)"]
         STORAGE["Private Supabase Storage\n(avatars/ · wardrobe/ · renders/)"]
         POSTGRES["PostgreSQL with Strict RLS\n(Metadata, Ownership, Feedback History)"]
@@ -208,6 +208,22 @@ sequenceDiagram
 
 ---
 
+## Planning & Sharing
+
+None of these features call Gemini or YouCam. Public links and the calendar need a permanent account. Share images do not.
+
+| Feature | What it does | How it works |
+| :--- | :--- | :--- |
+| **Share images** | A picture of a Manual Outfit or a try-on for social media, in three designs and two sizes: 9:16 (stories, TikTok) and 4:5 (feed). Every image carries the TheLook logo. | `lib/share-card.ts` works out the layout as plain data, and `lib/share-card-render.ts` draws it on a canvas in the browser. The phone's share menu opens where the browser supports it. Download always works. |
+| **Public links** | A read-only page for one Manual Outfit, with an optional expiry. The owner can stop it at any time. | Publishing freezes a copy of the outfit and its picture. Only a SHA-256 hash of the link's random token is stored. Wrong, expired, and stopped links return the same `404`. |
+| **Smart replacement** | Ranked alternatives for one garment in Outfit Studio. | The rest of the outfit stays fixed, and every candidate must pass the layering grammar before it is ranked on colour, formality, and other signals. A swap is one undo step. |
+| **Outfit calendar** | Plans saved Looks by day with occasion, location, notes, and packing tags. Exports `.ics`. | Dates are plain calendar days, not timestamps. Open-Meteo forecasts appear when the day is within range. |
+| **Wardrobe gaps** | The garment types that would open up the most new outfits. | Tries a neutral example of each type with the owned garments and counts the new valid outfits. It suggests types, never products. |
+
+Public links do not follow later edits to the original, and never show try-on renders or body photos. Share images can include a try-on, because they are made on the user's device and never uploaded. TheLook cannot take back an image after it is posted.
+
+---
+
 ## Data Models & Storage Schema
 
 ```mermaid
@@ -350,6 +366,21 @@ Apply the versioned SQL migrations located in `supabase/migrations/`:
 3. `20261028152000_wardrobe_item_semantics.sql` (Rich garment physical semantics)
 4. `20261028154500_outfit_feedback.sql` (User preference and rating feedback persistence)
 5. `20261125231500_admin_control_room.sql` (Service-role-only privileged action audit trail)
+6. `20261126180000_outfit_studio_persistence.sql` (Studio documents, Manual Outfits, and the private `look-previews` bucket)
+7. `20261126191000_manual_look_analysis.sql` (Stored outfit analyses)
+8. `20261127011000_manual_gemini_critiques.sql` (Gemini critiques of Manual Outfits)
+9. `20261127013000_outfit_learning_events.sql` (Append-only preference signals)
+10. `20261127143000_outfit_studio_phase_7_foundations.sql` (Studio templates and planning metadata)
+11. `20261226100000_shared_previews.sql` (Private, server-only `shared-previews` bucket)
+12. `20261226120000_quota_hardening.sql` (Server-only quota functions, locking, retries, and stale-job expiry)
+13. `20261226121000_api_rate_limits.sql` (Hourly request limits for the Gemini and image-fetch routes)
+14. `20261226130000_look_shares.sql` (Public links and their per-minute request limit)
+15. `20261226140000_planned_outfits.sql` (Outfit calendar)
+16. `20261226160000_safe_look_paths.sql` (Rejects unsafe image paths on saved Looks)
+
+Apply all of them **before** deploying the matching app version. The guarded routes return `503` when the rate-limit function or `RATE_LIMIT_HASH_SECRET` is missing.
+
+With Docker running, `supabase start` followed by `supabase test db` runs the RLS, quota, sharing, and calendar tests locally. CI runs the same tests.
 
 See [`ADMIN.md`](ADMIN.md) for control-room access, safety, and production acceptance guidance.
 
@@ -374,12 +405,15 @@ TheLook/
 │   │   │   ├── avatar/             # Multi-avatar upload & signed URL resolution
 │   │   │   ├── chat/               # Gemini AI Style Assistant with weather context
 │   │   │   ├── feedback/           # Outfit ratings & learning feedback loop
+│   │   │   ├── looks/              # Saved Looks & public link management
+│   │   │   ├── planned-outfits/    # Outfit calendar, forecasts & .ics export
 │   │   │   ├── recommend/          # Rolling rack candidate generator
 │   │   │   ├── stylist/rerank/     # Gemini Vision Contact Sheet Composer
 │   │   │   ├── tryon-look/         # YouCam Cloth-v4 layered try-on orchestrator
 │   │   │   ├── wardrobe/           # Wardrobe ingestion & Gemini semantics analysis
 │   │   │   └── weather/            # Open-Meteo reverse geocoding & forecast
 │   │   ├── admin/                  # TheLook control-room route
+│   │   ├── l/[token]/              # Public read-only outfit page
 │   │   ├── components/
 │   │   │   ├── admin/              # Operational control-room interface
 │   │   │   ├── FittingRoom.tsx     # Primary atelier interactive workspace
@@ -402,6 +436,7 @@ TheLook/
 │   │   └── recommendation-fixtures.json # Golden evaluation test cases
 │   └── package.json
 ├── supabase/
+│   ├── tests/                      # pgTAP tests for RLS, quotas, sharing & calendar
 │   └── migrations/                 # PostgreSQL schemas, RLS, & stored procedures
 ├── _analysis/                      # Mathematical formulation & grammar specs
 └── README.md
@@ -413,9 +448,14 @@ TheLook/
 
 - **Row-Level Security (RLS)**: Enforced across all PostgreSQL tables. Users can strictly only read and write their own wardrobe items, avatars, and render jobs.
 - **Private Storage**: Avatars and renders are isolated in non-public Supabase storage buckets (`{bucket}/{user_id}/{file_id}.jpg`). Ephemeral signed URLs expire after 60 minutes.
+- **Frozen Shares**: Public links serve copies from a bucket that no browser client can read. Every image request checks the link first, so stopping it takes effect on the next request.
 - **Zero-Trust Client Boundary**: The client cannot alter render paths, bypass quota counters, or supply forged user IDs.
-- **Atomic Quota Reservation**: Prevents race conditions during concurrent **Show On Me** requests via PostgreSQL row locking (`SELECT FOR UPDATE`).
-- **Render Caching & Fingerprinting**: Every look computes a cryptographic hash of `(avatar_id + sorted(item_ids))`. Identical requests return instant cached renders without deducting credits or re-invoking YouCam.
+- **Atomic Quota Reservation**: Every quota function locks one settings row first (`SELECT FOR UPDATE`), so parallel **Show On Me** requests cannot exceed a limit. The functions are executable by the service role only.
+- **Retries & Stale Jobs**: Failed renders are refunded and can be retried, up to three failures per day that cost units. Jobs left unfinished for 10 minutes are failed and refunded at the next reservation.
+- **Unit Accounting**: Each accepted Cloth-v4 task counts as 2 YouCam units, even if a later step of the render fails. Tasks that YouCam itself reports as failed are not counted, because it returns those units.
+- **Render Caching & Fingerprinting**: Every look is identified by a SHA-256 hash of the pipeline version, the photo bytes, and the item IDs and images. Identical requests return the stored render without using quota or calling YouCam.
+- **Safe Image Fetching**: Client-supplied image URLs are checked against private and reserved networks at connection time and on every redirect, with limits on size, time, and content type.
+- **API Rate Limits**: Every API route requires a signed-in account; `proxy.ts` rejects signed-out and guest requests. Gemini and image-fetch routes are also limited per user and per hashed IP each hour.
 - **Client-Side Image Optimization**: Background removal and compression run in WebAssembly/Canvas prior to upload, preventing local storage exhaustion and reducing network egress.
 
 ---

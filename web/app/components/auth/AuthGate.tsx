@@ -1,22 +1,42 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
-import TurnstileWidget from "./TurnstileWidget";
+import SignInScreen from "./SignInScreen";
+
+// Handled here so they never reach the workspace. The callback's auth_error text is not displayed:
+// anyone can put words in a URL.
+const AUTH_PARAMS = ["auth", "auth_error"];
+const LINK_FAILED = "That sign-in link didn’t complete. If you were confirming your email, sign in below.";
 
 export default function AuthGate({ children }: { children: ReactNode }) {
-  const { configured, loading, user, startGuest } = useAuth();
-  const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  return <Suspense fallback={<LoadingScreen />}><Gate>{children}</Gate></Suspense>;
+}
 
-  async function createVerifiedGuest(token: string | null) {
-    if (!token || creating || user) return;
-    setCreating(true);
-    setError(null);
-    const result = await startGuest(token);
-    setError(result.error);
-    setCreating(false);
-  }
+function LoadingScreen() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-[#F7F5F0] px-6">
+      <p role="status" className="text-sm text-[#5F5954]">Loading…</p>
+    </main>
+  );
+}
+
+function Gate({ children }: { children: ReactNode }) {
+  const { configured, loading, user } = useAuth();
+  // Not window.location: on a client navigation it still holds the previous page's URL at this point.
+  const params = useSearchParams();
+  const [entry] = useState(() => ({
+    mode: params.get("auth") === "create" ? "create" as const : "sign-in" as const,
+    failed: params.has("auth_error"),
+  }));
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!AUTH_PARAMS.some((key) => url.searchParams.has(key))) return;
+    AUTH_PARAMS.forEach((key) => url.searchParams.delete(key));
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
 
   if (!configured) {
     return (
@@ -32,19 +52,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (loading || !user) {
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#F7F5F0] px-6 text-[#1A1A1A]">
-        <section className="flex max-w-md flex-col items-center rounded-3xl border border-[#E8E3DB] bg-white p-8 text-center shadow-xl shadow-black/5">
-          <img src="/brand/thelook-logo-light.png" alt="TheLook" className="h-20 w-36 object-contain" />
-          <p className="mt-2 text-sm text-[#6F6964]">Preparing your private fitting room…</p>
-          <TurnstileWidget action="create_guest" appearance="interaction-only" onToken={createVerifiedGuest} />
-          {creating && <p className="mt-3 text-xs text-[#8A8480]">Creating a private guest session</p>}
-          {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
-        </section>
-      </main>
-    );
-  }
+  if (loading) return <LoadingScreen />;
+  if (user) return children;
 
-  return children;
+  return <SignInScreen initialMode={entry.mode} notice={entry.failed ? LINK_FAILED : undefined} />;
 }

@@ -4,8 +4,8 @@ type Props = { open: boolean; items: Item[]; onClose: () => void; onRemove: (id:
 export default function BagDrawer({ open, items, onClose, onRemove, onClear }: Props) {
   return (
     <>
-      <div onClick={onClose} className={`fixed inset-0 z-50 bg-black/30 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`} />
-      <aside className={`fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-x-0" : "translate-x-full"}`}>
+      <div onClick={onClose} className={`fixed inset-0 z-[75] bg-black/30 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`} />
+      <aside className={`fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-x-0" : "translate-x-full"}`}>
         <div className="flex items-center justify-between border-b border-[#E8E3DB] px-6 py-5">
           <div><h2 className="text-lg font-semibold text-[#1A1A1A]">Shopping Bag</h2><p className="text-xs text-[#8A8480] mt-0.5">{items.length} item{items.length !== 1 ? "s" : ""}</p></div>
           <button onClick={onClose} className="rounded-xl border border-[#E8E3DB] p-2 text-[#8A8480] hover:bg-[#F7F5F0] transition">

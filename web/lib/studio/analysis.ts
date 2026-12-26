@@ -21,7 +21,7 @@ export type ManualLookAnalysis = {
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const roleToCandidate = (role: StudioWearingRole): string => ({ base: "base", mid: "overshirt", outer: "outer", bottom: "bottom", shoe: "shoes", accessory: "accessory" })[role]!;
-const violationMessages: Record<string, string> = {
+export const violationMessages: Record<string, string> = {
   "invalid-outfit-core": "Add one bottom (or one dress) to complete the outfit.",
   "multiple-shoes": "Keep one footwear choice in a single outfit.",
   "invalid-base-layer": "The base garment is not suitable for this layering role.",
@@ -43,16 +43,31 @@ function formula(roles: StudioWearingRole[]): string {
   return "Simple";
 }
 
+/** Translate Studio garments into the formula, items and roles `validateOutfitCandidate` expects. */
+export function studioOutfitCandidate(garments: { item: Item; role: StudioWearingRole }[]): { formula: string; items: Item[]; roles: string[] } {
+  const lookFormula = formula(garments.map((garment) => garment.role));
+  return {
+    formula: lookFormula,
+    items: garments.map(({ item }) => ({ ...item, semantics: item.semantics ?? inferLegacyGarmentSemantics(item) })),
+    roles: garments.map(({ role }) => role === "base" && lookFormula === "Simple" ? "top" : roleToCandidate(role)),
+  };
+}
+
+export function formalityScore(items: Item[]): number {
+  const formalities = items.map((item) => item.formality).filter((value): value is number => typeof value === "number");
+  return formalities.length > 1 ? clamp(1 - (Math.max(...formalities) - Math.min(...formalities)) * .16) : .82;
+}
+
 export function analyzeManualLook(document: OutfitStudioDocument): ManualLookAnalysis {
   const nodes = document.nodes.slice().sort((a, b) => a.zIndex - b.zIndex);
-  const items = nodes.map((node) => ({ ...node.itemSnapshot, id: node.itemId, image: "", source: node.itemSource, semantics: node.itemSnapshot.semantics ?? inferLegacyGarmentSemantics(node.itemSnapshot as Item) } as Item));
-  const lookFormula = formula(nodes.map((node) => node.wearingRole));
-  const roles = nodes.map((node) => node.wearingRole === "base" && lookFormula === "Simple" ? "top" : roleToCandidate(node.wearingRole));
+  const { formula: lookFormula, items, roles } = studioOutfitCandidate(nodes.map((node) => ({
+    item: { ...node.itemSnapshot, id: node.itemId, image: "", source: node.itemSource },
+    role: node.wearingRole,
+  })));
   const validation = validateOutfitCandidate(lookFormula, items, roles);
   const issues: ManualAnalysisIssue[] = validation.violations.map((code) => ({ code, severity: ["invalid-outfit-core", "multiple-shoes", "invalid-base-layer", "invalid-mid-layer", "invalid-outer-layer"].includes(code) ? "error" : "warning", itemIds: items.map((item) => item.id), message: violationMessages[code] ?? "This outfit has a compatibility issue." }));
   if (!items.length) issues.push({ code: "empty-look", severity: "info", itemIds: [], message: "Add garments to receive outfit feedback." });
-  const formalities = items.map((item) => item.formality).filter((value): value is number => typeof value === "number");
-  const formality = formalities.length > 1 ? clamp(1 - (Math.max(...formalities) - Math.min(...formalities)) * .16) : .82;
+  const formality = formalityScore(items);
   const colors = new Set(items.map((item) => item.palette || item.color).filter(Boolean));
   const palette = clamp(.94 - Math.max(0, colors.size - 3) * .12);
   const upperCount = nodes.filter((node) => ["base", "mid", "outer"].includes(node.wearingRole)).length;

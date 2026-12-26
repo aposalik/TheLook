@@ -2,6 +2,8 @@
 
 This directory contains versioned database and Storage migrations for the production architecture described in [`../PRODUCTION-ARCHITECTURE.md`](../PRODUCTION-ARCHITECTURE.md).
 
+All migrations and their purpose are listed in the [main README](../README.md#3-database--storage-initialization).
+
 ## Phase A outputs
 
 `migrations/20261011231000_foundation.sql` creates:
@@ -14,7 +16,7 @@ This directory contains versioned database and Storage migrations for the produc
 - Server-controlled render settings
 - Private `avatars`, `wardrobe`, and `renders` Storage buckets
 - Database and Storage Row-Level Security policies
-- Automatic profile/preferences provisioning for anonymous and permanent auth users
+- Automatic profile/preferences provisioning for new auth users
 
 ## Ownership rule
 
@@ -28,7 +30,7 @@ renders/{user_id}/{render_job_id}.jpg
 
 RLS compares that owner to `auth.uid()`.
 
-Anonymous Supabase users and permanent users both use the `authenticated` PostgreSQL role, so the same ownership policies protect both.
+The app requires an account. Guest (anonymous) users created before that rule still hold the `authenticated` PostgreSQL role, so the same ownership policies protect their rows, but `web/proxy.ts` refuses their API requests.
 
 ## Local validation prerequisites
 
@@ -43,14 +45,16 @@ supabase db lint
 supabase test db
 ```
 
-The exact CLI bootstrap/configuration will be completed after the local CLI is available. The current machine's OpenClaw egress certificate expired on 2026-10-10, so package download and remote push are temporarily blocked; the migration has not yet been executed against a local or hosted Supabase instance.
+The tests in `tests/database` cover RLS, quotas, public links, and the calendar. CI applies every migration to an empty database and runs them.
+
+These commands only touch the local database. Apply migrations to the hosted project before deploying the app version that needs them.
 
 ## Dashboard configuration required later
 
-- Enable Anonymous Sign-Ins.
+- Turn off Anonymous Sign-Ins. The app no longer creates guests, and leaving it on lets anyone create them directly through the Auth API.
 - Configure Google OAuth.
 - Configure verified-email authentication.
-- Keep all three Storage buckets private.
+- Keep every Storage bucket private: `avatars`, `wardrobe`, `renders`, `look-previews`, and `shared-previews`. The last one has no client policies; only server routes read it.
 - Add the Vercel production and preview callback URLs.
 - Enable CAPTCHA/Turnstile before public launch.
 

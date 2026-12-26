@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+.wardrobe-dock-scroll {
+  scrollbar-color: #9f8b6d #e7e0d5;
+  scrollbar-width: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wardrobe-dock-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.wardrobe-dock-scroll::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: #e7e0d5;
+}
+
+.wardrobe-dock-scroll::-webkit-scrollbar-thumb {
+  min-width: 48px;
+  border: 2px solid #e7e0d5;
+  border-radius: 999px;
+  background: #9f8b6d;
+}
+
 :root {
   --background: #F7F5F0;
   --foreground: #1A1A1A;

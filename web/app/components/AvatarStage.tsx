@@ -10,16 +10,18 @@ type Props = {
   isLoading: boolean; error: string | null;
   avatars: Avatar[]; activeAvatarId: string | null;
   onSelectAvatar: (id: string) => void; onRemoveAvatar: (id: string) => void;
+  hasMoreAvatars: boolean; isLoadingMoreAvatars: boolean; onLoadMoreAvatars: () => void;
   onOpenUploadModal: () => void;
   onTryOn: () => void;
   onPrevAvatar: () => void; onNextAvatar: () => void;
-  onSaveLook: () => void; onOpenLook: () => void;
+  onSaveLook: () => void; onOpenLook: () => void; onShareLook?: () => void;
 };
 
 export default function AvatarStage({
   activeItem, customPhoto, tryOnResult, mockPreview, isLoading, error,
   avatars, activeAvatarId, onSelectAvatar, onRemoveAvatar, onOpenUploadModal, onTryOn,
-  onPrevAvatar, onNextAvatar, onSaveLook, onOpenLook,
+  hasMoreAvatars, isLoadingMoreAvatars, onLoadMoreAvatars,
+  onPrevAvatar, onNextAvatar, onSaveLook, onOpenLook, onShareLook,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const resultImg = tryOnResult ?? mockPreview?.garment ?? null; // a rendered look (clickable + savable)
@@ -163,6 +165,16 @@ export default function AvatarStage({
               </button>
             );
           })}
+          {hasMoreAvatars && (
+            <button
+              type="button"
+              onClick={onLoadMoreAvatars}
+              disabled={isLoadingMoreAvatars}
+              className="h-13 rounded-xl border border-[#E8E3DB] px-3 text-[11px] font-semibold text-[#1A1A1A] transition hover:border-[#1A1A1A] disabled:opacity-50"
+            >
+              {isLoadingMoreAvatars ? "Loading…" : "Load more"}
+            </button>
+          )}
         </div>
       )}
 
@@ -172,6 +184,9 @@ export default function AvatarStage({
         activeAvatarId={activeAvatarId}
         onSelectAvatar={onSelectAvatar}
         onRemoveAvatar={onRemoveAvatar}
+        hasMoreAvatars={hasMoreAvatars}
+        isLoadingMoreAvatars={isLoadingMoreAvatars}
+        onLoadMoreAvatars={onLoadMoreAvatars}
         onOpenUploadModal={() => {
           setSettingsOpen(false);
           onOpenUploadModal();
@@ -179,10 +194,11 @@ export default function AvatarStage({
         onClose={() => setSettingsOpen(false)}
       />
 
-      <div className="mt-4 flex items-center justify-between gap-3 px-6 pb-5 pt-3 border-t border-[#E8E3DB]">
-        <button onClick={onSaveLook} disabled={!resultImg} title={resultImg ? "Save to your lookbook" : "Render a look first"} className="rounded-xl border border-[#E8E3DB] bg-white px-4 py-2.5 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95 disabled:opacity-40">Save look</button>
-        <button onClick={onTryOn} disabled={isLoading || !customPhoto} className="flex items-center gap-2 rounded-xl bg-[#1A1A1A] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#333] active:scale-95 disabled:opacity-40">
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <div className="mt-4 flex items-center justify-between gap-2 px-4 pb-5 pt-3 border-t border-[#E8E3DB] sm:gap-3 sm:px-6">
+        <button onClick={onSaveLook} disabled={!resultImg} title={resultImg ? "Save to your lookbook" : "Render a look first"} className="rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95 disabled:opacity-40">Save look</button>
+        {onShareLook && resultImg && <button type="button" onClick={onShareLook} className="mr-auto rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95">Share</button>}
+        <button onClick={onTryOn} disabled={isLoading || !customPhoto} className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#1A1A1A] px-4 py-2.5 sm:px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#333] active:scale-95 disabled:opacity-40">
+          <svg className="hidden h-4 w-4 sm:block" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
           </svg>

@@ -44,3 +44,9 @@ Browser (Next.js PWA)
 
 ## Platform decision: web first
 Web PWA = judged on demo video anyway, IS mobile (phone browser + camera), AR runs in browser, fastest iteration. Native only if time remains. Don't split 4.5 solo weeks across two platforms.
+
+## Wardrobe feed performance
+- Both Fitting Room and Outfit Studio use `GET /api/wardrobe/feed` with 36-item stable range pages (`created_at DESC, id DESC`), explicit owner filtering, selective columns, and optional `category`/`search` filters.
+- Each page performs one PostgREST query and one Supabase Storage `createSignedUrls` batch. The old browser flow was one full-row query plus one API URL request per item (N+1).
+- The browser shares one module-level cache across Next.js page switches and persists its versioned snapshot in `localStorage`. Fresh data avoids a request for five minutes; stale data renders immediately and revalidates in the background.
+- Redis is intentionally not part of this path. The expensive behavior was client refetching and N+1 signed-URL generation, while responses are private, owner-specific, and short-lived. A server cache would add invalidation and privacy complexity without addressing the original request fan-out.

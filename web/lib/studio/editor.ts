@@ -1,4 +1,5 @@
 import type { Item } from "../recommend";
+import type { StudioWearingRole } from "./document";
 
 export const MAX_STUDIO_NODES = 12;
 const MAX_HISTORY = 100;
@@ -16,6 +17,7 @@ export type StudioNode = NodeTransform & {
   item: Item;
   zIndex: number;
   locked: boolean;
+  wearingRole?: StudioWearingRole;
 };
 
 export type StudioSnapshot = {
@@ -65,6 +67,15 @@ function defaultTransform(item: Item, index: number): NodeTransform {
   return { x: 0.3 + offset, y: 0.12 + offset, width: 0.4, height: 0.36, rotation: 0 };
 }
 
+export function inferWearingRole(item: Item): StudioWearingRole {
+  if (item.category === "bottom" || item.slot === "bottom") return "bottom";
+  if (item.category === "shoe" || item.slot === "shoe") return "shoe";
+  if (item.category === "accessory" || item.slot === "accessory") return "accessory";
+  if (item.layer === "outer" || item.slot === "outerwear") return "outer";
+  if (item.layer === "mid") return "mid";
+  return "base";
+}
+
 function createId(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
   return `studio-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -94,6 +105,7 @@ export function addGarment(
   state: StudioEditorState,
   item: Item,
   position?: Pick<NodeTransform, "x" | "y">,
+  wearingRole?: StudioWearingRole,
 ): StudioEditorState {
   if (state.present.nodes.length >= MAX_STUDIO_NODES) return state;
   const initial = defaultTransform(item, state.present.nodes.length);
@@ -102,6 +114,7 @@ export function addGarment(
     item,
     zIndex: state.present.nodes.length,
     locked: false,
+    wearingRole,
     ...initial,
     ...(position ? {
       x: clamp(position.x - initial.width / 2, -0.8, 0.95),
@@ -111,6 +124,18 @@ export function addGarment(
   return commit(state, {
     nodes: [...state.present.nodes, node],
     selectedNodeId: node.id,
+  });
+}
+
+/** Swap the garment on a node in place. Allowed on locked nodes: a lock protects the layout, which does not change. */
+export function replaceGarment(state: StudioEditorState, id: string, item: Item): StudioEditorState {
+  const target = state.present.nodes.find((node) => node.id === id);
+  if (!target || state.present.nodes.some((node) => node.item.id === item.id)) return state;
+  // Pin the role before the item changes, or a node that relied on inference would take the new item's role.
+  const wearingRole = target.wearingRole ?? inferWearingRole(target.item);
+  return commit(state, {
+    nodes: state.present.nodes.map((node) => node.id === id ? { ...node, item, wearingRole } : node),
+    selectedNodeId: id,
   });
 }
 

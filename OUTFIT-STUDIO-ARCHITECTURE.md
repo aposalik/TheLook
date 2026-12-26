@@ -1,6 +1,6 @@
 # TheLook Outfit Studio — Product & Engineering Architecture
 
-**Status:** Proposed architecture
+**Status:** Implemented through Phase 7
 **Date:** 2026-11-26
 **Working product name:** **Outfit Studio**
 
@@ -686,16 +686,25 @@ Canvas-only interfaces are difficult for keyboard and screen-reader users. Provi
 
 ### Phase 7 — Product expansion
 
-Consider only after core usage is measured:
+Built:
 
 - Templates: flat lay, editorial board, packing board.
-- Calendar and weather planning.
-- Shareable read-only look links with explicit privacy controls.
-- Collaborative stylist/client boards.
+- Calendar and weather planning, with `.ics` export.
+- Share images for social media: three designs in 9:16 and 4:5, made in the browser, with the TheLook logo.
+- Shareable read-only links for Manual Outfits, with expiry and a stop control.
 - Notes, occasion, location, and packing tags.
-- One-click “Try this look on me.”
-- Smart replace: select a role and retrieve compatible alternatives.
-- Missing-piece mode for retail: identify a useful category gap without pushing random products.
+- “Wear this outfit” loads a saved look into the Fitting Room. Rendering stays a separate click because it costs YouCam units.
+- Smart replace: compatible alternatives for one garment while the rest stays fixed.
+- Wardrobe gaps: garment types that would open up the most new outfits.
+
+Left out on purpose:
+
+- **Public links for try-on renders:** they are photos of the user's body, so they stay off our public pages. Users can still put one in a share image, which never reaches our servers.
+- **Google Calendar sync:** `.ics` export needs no access to the user's calendar account.
+- **Collaborative boards:** built, then removed before release because nobody needed them.
+- **Shop links in wardrobe gaps:** suggestions name a garment type, not a product.
+
+**Done:** public links expose only frozen outfit copies, and owners can withdraw access at any time. Share images leave the device only when the user sends them.
 
 ## 18. Non-goals for v1
 

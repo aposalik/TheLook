@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, MapPin, Plus, Trash2, X, Zap } from "lucide-react";
 import type { OutfitFeedbackSignal } from "@/lib/outfit-feedback";
 import { isClosedOuterOrMid, type Item, type Look, type StylePreferences } from "@/lib/recommend";
 
@@ -38,6 +39,7 @@ type Props = {
   stylistWarning?: string | null;
   recommendedLooks: Look[];
   onSelectLook: (look: Look) => void;
+  onEditInStudio: (look: Look) => void;
   onClearSuggestions?: () => void;
   onClearAll?: () => void;
   feedbackSignal: OutfitFeedbackSignal | null;
@@ -61,6 +63,7 @@ export default function WearingPanel({
   stylistWarning,
   recommendedLooks,
   onSelectLook,
+  onEditInStudio,
   onClearSuggestions,
   onClearAll,
   feedbackSignal,
@@ -84,13 +87,12 @@ export default function WearingPanel({
               title="Clear all equipped items and suggestions"
               className="flex items-center gap-1 rounded-xl border border-[#E8E3DB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#8A8480] transition hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50/50 active:scale-95"
             >
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
               Clear
             </button>
           )}
           <button
+            type="button"
             onClick={onGenerate}
             disabled={isGenerating}
             className="flex items-center gap-1.5 rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] px-3 py-1.5 text-xs font-semibold text-[#1A1A1A] transition hover:border-[#C4A882] hover:bg-[#EDE5D8] active:scale-95 disabled:opacity-50"
@@ -102,9 +104,7 @@ export default function WearingPanel({
               </>
             ) : (
               <>
-                <svg className="h-3.5 w-3.5 text-[#C4A882]" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.57l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.57l7-10a1 1 0 011.12-.384z" clipRule="evenodd" />
-                </svg>
+                <Zap aria-hidden="true" className="h-3.5 w-3.5 text-[#C4A882]" />
                 Generate Outfit
               </>
             )}
@@ -163,7 +163,7 @@ export default function WearingPanel({
       {preferences.weather && (
         <div className="mx-6 mt-3 flex items-center justify-between rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-3 py-1.5 text-[11px] text-[#735F43]">
           <span className="truncate font-medium">
-            📍 <span className="font-semibold text-[#1A1A1A]">{preferences.weather.location}</span>
+            <MapPin aria-hidden="true" className="mr-1 inline h-3 w-3" /><span className="font-semibold text-[#1A1A1A]">{preferences.weather.location}</span>
             {" · "}
             {typeof preferences.weather.tempCurrent === "number"
               ? `${preferences.weather.tempCurrent}°C (${preferences.weather.tempMin}–${preferences.weather.tempMax}°C)`
@@ -177,7 +177,7 @@ export default function WearingPanel({
             title="Clear active weather filter"
             className="ml-2 shrink-0 text-[10px] font-semibold text-[#8A8480] hover:text-[#1A1A1A]"
           >
-            ✕
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
@@ -194,9 +194,7 @@ export default function WearingPanel({
                   title="Clear generated outfit suggestions to generate again"
                   className="inline-flex items-center gap-1 rounded-full border border-[#E8E3DB] bg-[#F7F5F0] px-2 py-0.5 text-[9px] font-semibold text-[#8A8480] transition hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50"
                 >
-                  <svg className="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
+                  <X aria-hidden="true" className="h-2.5 w-2.5" />
                   Clear suggestions
                 </button>
               )}
@@ -208,27 +206,23 @@ export default function WearingPanel({
               const selected = currentLook === look;
               const badge = lookQualityBadge(look);
               return (
-                <button
+                <div
                   key={`${look.formula}-${look.items.map((item) => item.id).join("-")}`}
-                  type="button"
-                  onClick={() => onSelectLook(look)}
-                  aria-pressed={selected}
-                  className={`rounded-2xl border p-2 text-left transition ${selected ? "border-[#C4A882] bg-[#EDE5D8] shadow-sm" : "border-[#E8E3DB] bg-white hover:border-[#C4A882]/70"}`}
+                  className={`rounded-2xl border p-2 transition ${selected ? "border-[#C4A882] bg-[#EDE5D8] shadow-sm" : "border-[#E8E3DB] bg-white hover:border-[#C4A882]/70"}`}
                 >
-                  <div className="mb-2 flex -space-x-2 overflow-hidden">
-                    {look.items.slice(0, 4).map((item) => (
-                      <span key={item.id} className="h-9 w-9 overflow-hidden rounded-full border-2 border-white bg-[#F7F5F0] p-0.5 flex items-center justify-center">
-                        {item.image ? (
-                          <img src={item.image} alt="" className="h-full w-full object-contain" />
-                        ) : (
-                          <span className="text-[10px]" aria-hidden="true">👕</span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {look.stylistTitle ?? (formatArchetype(look.archetype) || look.formula)}</p>
-                  <p className="mt-0.5 text-[10px] font-medium text-[#8A8480] capitalize">{badge.label}</p>
-                </button>
+                  <button type="button" onClick={() => onSelectLook(look)} aria-pressed={selected} className="w-full text-left">
+                    <div className="mb-2 flex -space-x-2 overflow-hidden">
+                      {look.items.slice(0, 4).map((item) => (
+                        <span key={item.id} className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-[#F7F5F0] p-0.5">
+                          {item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-[10px]" aria-hidden="true">👕</span>}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {look.stylistTitle ?? (formatArchetype(look.archetype) || look.formula)}</p>
+                    <p className="mt-0.5 text-[10px] font-medium text-[#8A8480] capitalize">{badge.label}</p>
+                  </button>
+                  <button type="button" onClick={() => onEditInStudio(look)} className="mt-2 w-full rounded-lg border border-[#C9B38F] bg-white px-2 py-1 text-[9px] font-bold text-[#5F4C34] hover:border-[#9B7A4A]">Edit in Studio</button>
+                </div>
               );
             })}
           </div>
@@ -240,9 +234,7 @@ export default function WearingPanel({
         {equipped.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full min-h-[160px] rounded-2xl border border-dashed border-[#E8E3DB] text-center p-6">
             <div className="h-10 w-10 rounded-xl bg-[#EDE5D8] flex items-center justify-center mb-3">
-              <svg className="h-5 w-5 text-[#C4A882]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
-              </svg>
+              <Plus aria-hidden="true" className="h-5 w-5 text-[#C4A882]" />
             </div>
             <p className="text-xs font-medium text-[#1A1A1A]">No pieces yet</p>
             <p className="text-[11px] text-[#8A8480] mt-1">Click any item in the catalog or hit Generate</p>
@@ -299,10 +291,8 @@ export default function WearingPanel({
                 >
                   {lockedItemIds.includes(item.id) ? "Locked" : "Lock"}
                 </button>
-                <button onClick={() => onRemove(item)} aria-label={`Remove ${item.title}`} className="shrink-0 rounded-lg p-1 text-[#8A8480] hover:bg-[#E8E3DB] hover:text-[#1A1A1A] transition">
-                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
+                <button type="button" onClick={() => onRemove(item)} aria-label={`Remove ${item.title}`} title={`Remove ${item.title}`} className="shrink-0 rounded-lg p-1 text-[#8A8480] hover:bg-[#E8E3DB] hover:text-[#1A1A1A] transition">
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </div>
             );
@@ -367,13 +357,14 @@ export default function WearingPanel({
             {currentLook.stylistTitle && <p className="mb-1 text-sm font-semibold text-[#1A1A1A]">{currentLook.stylistTitle}</p>}
             <p className="text-xs leading-relaxed text-[#1A1A1A]/80">{currentLook.reason}</p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={() => onEditInStudio(currentLook)} className="rounded-full border border-[#C9B38F] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#5F4C34] transition hover:border-[#9B7A4A]">Edit in Studio</button>
               <button
                 type="button"
                 onClick={() => onFeedback("like")}
                 aria-pressed={feedbackSignal === "like"}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold transition ${feedbackSignal === "like" ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-[#E8E3DB] bg-white text-[#8A8480]"}`}
               >
-                ✓ Wear this
+                <Check aria-hidden="true" className="mr-1 inline h-3 w-3" />Wear this
               </button>
               <button
                 type="button"
@@ -381,7 +372,7 @@ export default function WearingPanel({
                 aria-pressed={feedbackSignal === "dislike"}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold transition ${feedbackSignal === "dislike" ? "border-rose-300 bg-rose-50 text-rose-700" : "border-[#E8E3DB] bg-white text-[#8A8480]"}`}
               >
-                ✕ Not my style
+                <X aria-hidden="true" className="mr-1 inline h-3 w-3" />Not my style
               </button>
               {[...new Set(currentLook.roles)].filter((role) => role !== "accessory").map((role) => (
                 <button

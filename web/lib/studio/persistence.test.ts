@@ -30,18 +30,23 @@ test("maps a studio document to bounded RPC parameters", () => {
 
   assert.equal(params.p_document_id, documentId);
   assert.equal(params.p_expected_revision, 0);
+  assert.equal(params.p_schema_version, 2);
+  assert.equal(params.p_template_id, "blank");
+  assert.deepEqual(params.p_planning, { occasion: "", date: null, notes: "" });
   assert.equal(params.p_nodes.length, 1);
   assert.equal(JSON.stringify(params).includes("/cutouts/"), false);
 });
 
-test("maps normalized database rows back to schema version one", () => {
+test("maps normalized database rows back to schema version two", () => {
   const document = rowsToStudioDocument({
     id: documentId,
     user_id: ownerId,
     title: "Saved outfit",
-    schema_version: 1,
+    schema_version: 2,
     aspect_ratio: "4:5",
     background: { type: "solid", value: "#f4f0e8" },
+    template_id: "editorial",
+    planning: { occasion: "Dinner", date: "2026-12-04", notes: "Bring coat." },
     revision: 3,
     status: "saved",
     created_at: "2026-11-26T14:00:00.000Z",
@@ -58,6 +63,8 @@ test("maps normalized database rows back to schema version one", () => {
   });
 
   assert.equal(document.revision, 3);
+  assert.equal(document.templateId, "editorial");
+  assert.deepEqual(document.planning, { occasion: "Dinner", date: "2026-12-04", notes: "Bring coat." });
   assert.equal(document.nodes[0]!.itemSource, "catalog");
   assert.equal(document.nodes[0]!.itemId, "linen-shirt");
 });

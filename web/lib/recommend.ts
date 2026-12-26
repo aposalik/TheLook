@@ -4,6 +4,7 @@
 // acts strictly as a Stage 2 visual critic/reranker over those deterministic candidates.
 import catalogData from "../data/catalog.json";
 import { feedbackAdjustment, type OutfitFeedbackEvent } from "./outfit-feedback";
+import { personalizedAdjustment, type LearningEvent } from "./studio/learning";
 import type { StylistVerdict, SwapRole, VisualScores } from "./stylist-judge";
 
 const GARMENT_TYPES = [
@@ -150,6 +151,7 @@ export type Look = {
   visualScores?: VisualScores;
   stylistIssues?: string[];
   preferredSwapRole?: SwapRole;
+  learningAdjustment?: number;
 };
 
 const FIXED = catalogData as Item[];
@@ -572,6 +574,25 @@ function diversifySlotSample(
   return chosen;
 }
 
+export function withInferredUpperSlots(item: Item): Item {
+  return item.category === "upper" && (!item.slots || item.slots.length <= 1)
+    ? { ...item, slots: inferSmartUpperSlots(item) }
+    : item;
+}
+
+export function groupByOutfitRole(items: Item[]): RollingRack["byRole"] {
+  return {
+    bases: items.filter((i) => canBeBaseLayer(i)),
+    solo: items.filter((i) => canBeSoloTop(i)),
+    mids: items.filter((i) => canBeMidLayer(i)),
+    outers: items.filter((i) => canBeOuterLayer(i)),
+    bottoms: items.filter((i) => i.category === "bottom" || hasSlot(i, "bottom")),
+    dresses: items.filter((i) => i.category === "dress" || hasSlot(i, "dress")),
+    shoes: items.filter((i) => i.category === "shoe" || hasSlot(i, "shoe")),
+    accessories: items.filter((i) => i.category === "accessory" || hasSlot(i, "accessory")),
+  };
+}
+
 export function buildRollingRack(options: RollingRackOptions = {}): RollingRack {
   const prefs = options.preferences ?? {};
   const feedback = options.feedback ?? [];
@@ -579,11 +600,7 @@ export function buildRollingRack(options: RollingRackOptions = {}): RollingRack 
   const rawPool = [
     ...baseItems,
     ...(options.extraItems ?? []).filter((item, index, values) => values.findIndex((v) => v.id === item.id) === index),
-  ].map((item) =>
-    item.category === "upper" && (!item.slots || item.slots.length <= 1)
-      ? { ...item, slots: inferSmartUpperSlots(item) }
-      : item,
-  );
+  ].map(withInferredUpperSlots);
 
   const anchorIds = (options.anchorIds ?? []).filter(Boolean);
   const anchorSet = new Set(anchorIds);
@@ -637,16 +654,7 @@ export function buildRollingRack(options: RollingRackOptions = {}): RollingRack 
   const items = [...rackMap.values()];
   return {
     items,
-    byRole: {
-      bases: items.filter((i) => canBeBaseLayer(i)),
-      solo: items.filter((i) => canBeSoloTop(i)),
-      mids: items.filter((i) => canBeMidLayer(i)),
-      outers: items.filter((i) => canBeOuterLayer(i)),
-      bottoms: items.filter((i) => i.category === "bottom" || hasSlot(i, "bottom")),
-      dresses: items.filter((i) => i.category === "dress" || hasSlot(i, "dress")),
-      shoes: items.filter((i) => i.category === "shoe" || hasSlot(i, "shoe")),
-      accessories: items.filter((i) => i.category === "accessory" || hasSlot(i, "accessory")),
-    },
+    byRole: groupByOutfitRole(items),
   };
 }
 
@@ -843,7 +851,7 @@ function chooseDistinctCandidate(
   })[0];
 }
 
-function isLoudUnEchoedShoe(shoe: Item, core: Item[]): boolean {
+export function isLoudUnEchoedShoe(shoe: Item, core: Item[]): boolean {
   const text = itemText(shoe);
   const isBrightNamed = /\bred\b|crimson|scarlet|pink|magenta|neon|orange|yellow|cobalt|bright|lime/.test(text);
   if (!isBrightNamed && shoe.color_role !== "accent") return false;
@@ -861,17 +869,14 @@ export function stampOutfitRolesOnItems(items: Item[], roles: string[]): Item[] 
   });
 }
 
-function buildPrunedRackCandidates(
-  rack: RollingRack,
-  coreAnchors: string[],
-  prefs: StylePreferences,
-  feedback: OutfitFeedbackEvent[],
-): Look[] {
-  const { bases, solo, mids, outers, bottoms, dresses, shoes } = rack.byRole;
+export type OutfitTemplate = { name: string; roles: string[]; pools: Array<Array<Item | null>> };
+
+export function outfitTemplates(byRole: RollingRack["byRole"]): OutfitTemplate[] {
+  const { bases, solo, mids, outers, bottoms, dresses, shoes } = byRole;
   const shoePool = shoes.length ? shoes : [null];
   const baseOrMidForOuter = [...bases, ...mids.filter((m) => !bases.some((b) => b.id === m.id))];
 
-  const templates: Array<{ name: string; roles: string[]; pools: Array<Array<Item | null>> }> = [
+  return [
     ...(bases.length && mids.length && outers.length && bottoms.length
       ? [{ name: "Three layer", roles: ["base", "overshirt", "outer", "bottom", ...(shoes.length ? ["shoes"] : [])], pools: [bases, mids, outers, bottoms, ...(shoes.length ? [shoePool] : [])] }]
       : []),
@@ -888,7 +893,56 @@ function buildPrunedRackCandidates(
       ? [{ name: "Dress", roles: ["dress", ...(shoes.length ? ["shoes"] : [])], pools: [dresses, ...(shoes.length ? [shoePool] : [])] }]
       : []),
   ];
+}
 
+/** Deterministic quality score for a combination that already passed validateOutfitCandidate. */
+export function scoreOutfitCandidate(
+  formula: string,
+  items: Item[],
+  prefs: StylePreferences = {},
+  feedback: OutfitFeedbackEvent[] = [],
+): OutfitScoreBreakdown {
+  const shoe = items.find((i) => i.category === "shoe" || hasSlot(i, "shoe"));
+  const core = items.filter((i) => i.id !== shoe?.id);
+  const loudShoePenalty = shoe && isLoudUnEchoedShoe(shoe, core) ? 0.16 : 0;
+  const fs = items.map((i) => i.formality ?? 2);
+  const formSpread = fs.length ? Math.max(...fs) - Math.min(...fs) : 0;
+  let weatherLayerBonus = 0;
+  if (prefs.weather) {
+    const avgTemp = typeof prefs.weather.tempCurrent === "number"
+      ? prefs.weather.tempCurrent
+      : (prefs.weather.tempMin + prefs.weather.tempMax) / 2;
+    const isLayeredFormula = formula === "Three layer" || formula === "With layer" || formula === "Layered";
+    if (avgTemp <= 15) {
+      weatherLayerBonus = formula === "Three layer" ? 0.08 : isLayeredFormula ? 0.06 : -0.05;
+    } else if (avgTemp >= 24) {
+      weatherLayerBonus = formula === "Simple" || formula === "Dress" ? 0.07 : -0.08;
+    } else {
+      weatherLayerBonus = isLayeredFormula ? 0.04 : 0.02;
+    }
+  }
+  const formScore = clamp01(1 - formSpread * 0.12);
+  const palScore = clamp01(0.88 - loudShoePenalty);
+  return buildScoreBreakdownFromVisuals(
+    {
+      palette: palScore,
+      silhouette: 0.88,
+      layering: clamp01(0.86 + weatherLayerBonus),
+      occasion: formScore,
+    },
+    items,
+    prefs,
+    feedback,
+  );
+}
+
+function buildPrunedRackCandidates(
+  rack: RollingRack,
+  coreAnchors: string[],
+  prefs: StylePreferences,
+  feedback: OutfitFeedbackEvent[],
+): Look[] {
+  const templates = outfitTemplates(rack.byRole);
   const built: Look[] = [];
   const BEAM_WIDTH = 28;
 
@@ -922,38 +976,7 @@ function buildPrunedRackCandidates(
       if (coreAnchors.some((id) => !combo.some((it) => it.id === id))) continue;
       if (!validateOutfitCandidate(tpl.name, combo, tpl.roles).valid) continue;
 
-      const shoe = combo.find((i) => i.category === "shoe" || hasSlot(i, "shoe"));
-      const core = combo.filter((i) => i.id !== shoe?.id);
-      const loudShoePenalty = shoe && isLoudUnEchoedShoe(shoe, core) ? 0.16 : 0;
-      const fs = combo.map((i) => i.formality ?? 2);
-      const formSpread = fs.length ? Math.max(...fs) - Math.min(...fs) : 0;
-      let weatherLayerBonus = 0;
-      if (prefs.weather) {
-        const avgTemp = typeof prefs.weather.tempCurrent === "number"
-          ? prefs.weather.tempCurrent
-          : (prefs.weather.tempMin + prefs.weather.tempMax) / 2;
-        const isLayeredFormula = tpl.name === "Three layer" || tpl.name === "With layer" || tpl.name === "Layered";
-        if (avgTemp <= 15) {
-          weatherLayerBonus = tpl.name === "Three layer" ? 0.08 : isLayeredFormula ? 0.06 : -0.05;
-        } else if (avgTemp >= 24) {
-          weatherLayerBonus = tpl.name === "Simple" || tpl.name === "Dress" ? 0.07 : -0.08;
-        } else {
-          weatherLayerBonus = isLayeredFormula ? 0.04 : 0.02;
-        }
-      }
-      const formScore = clamp01(1 - formSpread * 0.12);
-      const palScore = clamp01(0.88 - loudShoePenalty);
-      const scoreBreakdown = buildScoreBreakdownFromVisuals(
-        {
-          palette: palScore,
-          silhouette: 0.88,
-          layering: clamp01(0.86 + weatherLayerBonus),
-          occasion: formScore,
-        },
-        combo,
-        prefs,
-        feedback,
-      );
+      const scoreBreakdown = scoreOutfitCandidate(tpl.name, combo, prefs, feedback);
       const reason = buildReason(tpl.name, combo, tpl.roles, prefs);
       const archetype = inferArchetype(tpl.name, combo, prefs);
       const stampedItems = stampOutfitRolesOnItems(combo, tpl.roles);
@@ -978,11 +1001,41 @@ export type RecommendOptions = {
   extraItems?: Item[];
   preferences?: StylePreferences;
   feedback?: OutfitFeedbackEvent[];
+  learningEvents?: LearningEvent[];
   candidateLimit?: number;
   catalogItems?: Item[];
   recentlyUsedItemIds?: string[];
   seed?: number;
 };
+
+/**
+ * Applies learned taste only after deterministic validation. Invalid candidates
+ * are never promoted or repaired by preference data.
+ */
+export function rerankValidCandidatesByLearning(
+  candidates: Look[],
+  events: LearningEvent[],
+  now = Date.now(),
+): Look[] {
+  return candidates
+    .filter((look) => validateOutfitCandidate(look.formula, look.items, look.roles).valid)
+    .map((look) => {
+      const adjustment = personalizedAdjustment(look.items.map((item) => item.id), look.roles, events, now);
+      if (!adjustment) return look;
+      const scoreBreakdown = {
+        ...look.scoreBreakdown,
+        preference: clamp01(look.scoreBreakdown.preference + adjustment),
+        total: clamp01(look.scoreBreakdown.total + adjustment),
+      };
+      return {
+        ...look,
+        score: scoreBreakdown.total,
+        scoreBreakdown,
+        learningAdjustment: adjustment,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+}
 
 export function recommend(
   anchors?: string | string[],
@@ -1006,7 +1059,10 @@ export function recommend(
   const accessoryAnchors = ids.filter((id) => accessoriesById.has(id));
   const coreAnchors = ids.filter((id) => !accessoriesById.has(id));
 
-  const built = buildPrunedRackCandidates(rack, coreAnchors, prefs, options.feedback ?? []);
+  const built = rerankValidCandidatesByLearning(
+    buildPrunedRackCandidates(rack, coreAnchors, prefs, options.feedback ?? []),
+    options.learningEvents ?? [],
+  );
   const anchorSet = new Set(ids);
   const signature = (look: Look) => look.items.filter((item) => !anchorSet.has(item.id)).map((item) => item.id).sort().join("|");
   const uniqueEligible = [...built]
@@ -1057,4 +1113,98 @@ export function recommend(
     }
   }
   return chosen.slice(0, candidateCount);
+}
+
+export type RecommendationRecovery = {
+  looks: Look[];
+  usedAnchorIds: string[];
+  releasedAnchorIds: string[];
+  relaxed: boolean;
+};
+
+/**
+ * Keeps strict anchor locking as the normal path, but avoids a dead end when
+ * selected garments cannot coexist (for example two bottoms or dress+bottom).
+ * Recovery is bounded and deterministic: first try releasing exactly one
+ * anchor, then grow the best valid single-anchor set. Invalid outfits are
+ * never returned and no garment metadata is mutated.
+ */
+export function recommendWithAnchorRecovery(
+  anchors: string[],
+  k = 3,
+  options: RecommendOptions = {},
+): RecommendationRecovery {
+  const requested = [...new Set(anchors.filter(Boolean))];
+  const strict = recommend(requested, k, options);
+  if (strict.length || requested.length === 0) {
+    return { looks: strict, usedAnchorIds: requested, releasedAnchorIds: [], relaxed: false };
+  }
+
+  const MAX_RECOVERY_ATTEMPTS = 36;
+  let attempts = 0;
+  const run = (ids: string[]) => {
+    if (attempts >= MAX_RECOVERY_ATTEMPTS) return [] as Look[];
+    attempts += 1;
+    return recommend(ids, k, options);
+  };
+  const quality = (looks: Look[]) => looks[0]?.score ?? -1;
+
+  // The common case is one conflicting selection. Preserve every other
+  // anchor and choose the highest-scoring valid recovery deterministically.
+  let best: { ids: string[]; looks: Look[] } | null = null;
+  for (let index = 0; index < requested.length; index++) {
+    const ids = requested.filter((_, candidateIndex) => candidateIndex !== index);
+    const looks = run(ids);
+    if (looks.length && (!best || quality(looks) > quality(best.looks))) best = { ids, looks };
+  }
+  if (best) {
+    const used = new Set(best.ids);
+    return {
+      looks: best.looks,
+      usedAnchorIds: best.ids,
+      releasedAnchorIds: requested.filter((id) => !used.has(id)),
+      relaxed: true,
+    };
+  }
+
+  // If more than one selection conflicts, start from the strongest valid
+  // anchor and greedily add compatible selections back within the attempt cap.
+  for (const id of requested) {
+    const looks = run([id]);
+    if (looks.length && (!best || quality(looks) > quality(best.looks))) best = { ids: [id], looks };
+  }
+  if (best) {
+    let improved = true;
+    while (improved && attempts < MAX_RECOVERY_ATTEMPTS) {
+      improved = false;
+      let nextBest: { ids: string[]; looks: Look[] } | null = null;
+      for (const id of requested) {
+        if (best.ids.includes(id)) continue;
+        const candidateIds: string[] = [...best.ids, id];
+        const looks = run(candidateIds);
+        if (looks.length && (!nextBest || quality(looks) > quality(nextBest.looks))) nextBest = { ids: candidateIds, looks };
+      }
+      if (nextBest) {
+        best = nextBest;
+        improved = true;
+      }
+    }
+    const used = new Set(best.ids);
+    return {
+      looks: best.looks,
+      usedAnchorIds: best.ids,
+      releasedAnchorIds: requested.filter((id) => !used.has(id)),
+      relaxed: true,
+    };
+  }
+
+  // A malformed or unsupported anchor should not disable the whole fitting
+  // room. Generate from the available rack while clearly reporting relaxation.
+  const unanchored = run([]);
+  return {
+    looks: unanchored,
+    usedAnchorIds: [],
+    releasedAnchorIds: requested,
+    relaxed: unanchored.length > 0,
+  };
 }

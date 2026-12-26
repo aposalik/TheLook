@@ -66,6 +66,7 @@ export async function reserveQuota(
       .select("id, status, result_path")
       .eq("user_id", userId)
       .eq("fingerprint", fingerprint)
+      .neq("status", "failed")
       .maybeSingle();
 
     if (existing?.status === "completed" && existing.result_path) {
@@ -115,7 +116,7 @@ export async function reserveQuota(
 }
 
 /** Mark a render job completed and record actual units consumed. */
-export async function completeJob(jobId: string, resultPath: string, units = 1): Promise<void> {
+export async function completeJob(jobId: string, resultPath: string, units: number): Promise<void> {
   const supabase = serviceClient();
   const { error } = await supabase.rpc("complete_render_job", {
     p_job_id: jobId,
@@ -125,13 +126,14 @@ export async function completeJob(jobId: string, resultPath: string, units = 1):
   if (error) throw new Error(`complete_render_job: ${error.message}`);
 }
 
-/** Mark a render job failed and refund the quota reservation. */
-export async function failJob(jobId: string, errorCode: string, errorMessage?: string): Promise<void> {
+/** Mark a render job failed, refund the reservation and record units already spent. */
+export async function failJob(jobId: string, errorCode: string, errorMessage: string, units: number): Promise<void> {
   const supabase = serviceClient();
   const { error } = await supabase.rpc("fail_render_job", {
     p_job_id: jobId,
     p_error_code: errorCode,
-    p_error_message: errorMessage ?? null,
+    p_error_message: errorMessage,
+    p_units: units,
   });
   if (error) throw new Error(`fail_render_job: ${error.message}`);
 }

@@ -1,6 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import TopBar from "./TopBar";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import AvatarStage from "./AvatarStage";
 import WearingPanel from "./WearingPanel";
 import WardrobeCatalog from "./WardrobeCatalog";
@@ -10,27 +9,25 @@ import BagDrawer from "./BagDrawer";
 import Lookbook, { type SavedLook } from "./Lookbook";
 import LookDetail, { type DetailLook } from "./LookDetail";
 import { useSoundEffects } from "../hooks/useSoundEffects";
+import { useAvatarFeed } from "../hooks/useAvatarFeed";
+import { peekWardrobeFeed, useWardrobeFeed } from "../hooks/useWardrobeFeed";
+import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent, type OutfitFeedbackSignal } from "@/lib/outfit-feedback";
+import type { LearningEventType } from "@/lib/studio/learning";
 
 import AvatarUploadModal from "./AvatarUploadModal";
 
 import {
-  inferLegacyGarmentSemantics,
-  inferSmartUpperSlots,
-  isSubstantialLayerPiece,
-  normalizeGarmentSemantics,
   type Item,
   type Look,
   type StylePreferences,
   type WeatherContext,
 } from "@/lib/recommend";
-type Avatar = { id: string; url: string; storagePath?: string; isCutout?: boolean };
-const AV_KEY = "thelook_avatars";
-const LOOKS_KEY = "thelook_looks";
-const WARDROBE_KEY = "thelook_wardrobe";
+import type { AvatarFeedItem } from "@/lib/avatar-feed";
+import type { SavedLookFeedItem } from "@/lib/saved-looks-feed";
 const PREFS_KEY = "thelook_style_preferences";
 const RECOMMENDED_KEY = "thelook_recommended_looks_v2";
 const CURRENT_LOOK_KEY = "thelook_current_look_v2";
@@ -39,6 +36,21 @@ const ACTIVE_AV_KEY = "thelook_active_avatar_id";
 const FEEDBACK_KEY = "thelook_outfit_feedback";
 const LOCKS_KEY = "thelook_locked_items";
 const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
+
+export type FittingRoomHandle = {
+  exportWebP: () => Promise<void>;
+  wearSavedLook: (look: SavedLook) => void;
+};
+
+type FittingRoomProps = {
+  catalog: Item[];
+  sounds: ReturnType<typeof useSoundEffects>;
+  locationPromptEnabled: boolean;
+  onLocationPromptToggle: (enabled: boolean) => void;
+  onEditInStudio: (look: Look) => void;
+  onExportAvailabilityChange?: (available: boolean, busy: boolean) => void;
+  onShareLook?: (look: SavedLook) => void;
+};
 
 function userKey(base: string, userId: string) {
   return `${base}:${userId}`;
@@ -53,18 +65,24 @@ function stripLookImages(look: Look): Look {
   return { ...look, items: look.items.map(stripItemImages) };
 }
 
-function stripSavedLookImages(look: SavedLook): SavedLook {
-  return {
-    ...look,
-    image: look.image?.startsWith("data:image/") ? "" : look.image,
-    items: (look.items ?? []).map(stripItemImages),
-  };
-}
-
 function hydrateItemImage(item: Item, byId: Map<string, Item>): Item {
   if (item.image) return item;
   const existing = byId.get(item.id);
   return existing?.image ? { ...item, image: existing.image } : item;
+}
+
+async function imageToWebPBlob(source: string): Promise<Blob> {
+  const response = await fetch(source);
+  if (!response.ok) throw new Error("The active fitting-room image could not be loaded.");
+  const bitmap = await createImageBitmap(await response.blob());
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("WebP export is not supported by this browser.");
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("WebP export failed.")), "image/webp", 0.92));
 }
 
 /** Safe localStorage write that catches QuotaExceededError, clears transient caches, and avoids crashing */
@@ -94,8 +112,15 @@ function safeSetStorage(key: string, value: string) {
   }
 }
 
-export default function FittingRoom({ catalog }: { catalog: Item[] }) {
-  const sounds = useSoundEffects();
+const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function FittingRoom({
+  catalog,
+  sounds,
+  locationPromptEnabled,
+  onLocationPromptToggle,
+  onEditInStudio,
+  onExportAvailabilityChange,
+  onShareLook,
+}, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const prevUserIdRef = useRef<string | null>(null);
   const [equipped, setEquipped] = useState<Item[]>([]);
@@ -107,13 +132,13 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const [recentlyUsedItemIds, setRecentlyUsedItemIds] = useState<string[]>([]);
   const generationSeedRef = useRef<number>(1);
 
-  const [avatars, setAvatars] = useState<Avatar[]>([]);
   const [activeAvatarId, setActiveAvatarId] = useState<string | null>(null);
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
   const [tryOnResult, setTryOnResult] = useState<string | null>(null);
   const [tryOnRenderPath, setTryOnRenderPath] = useState<string | null>(null);
   const [mockPreview, setMockPreview] = useState<{ photo: string; garment: string; title: string } | null>(null);
   const [isTryOnLoading, setIsTryOnLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [tryOnError, setTryOnError] = useState<string | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -122,20 +147,23 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   const [cart, setCart] = useState<Item[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [savedLooks, setSavedLooks] = useState<SavedLook[]>([]);
   const [lookbookOpen, setLookbookOpen] = useState(false);
   const [detailLook, setDetailLook] = useState<DetailLook | null>(null);
 
-  const [userItems, setUserItems] = useState<Item[]>([]);
+  const wardrobeFeed = useWardrobeFeed(user?.id);
+  const userItems = wardrobeFeed.items;
+  const avatarFeed = useAvatarFeed(user?.id, !isGuest);
+  const avatars = avatarFeed.items;
+  const savedLooksFeed = useSavedLooksFeed(user?.id);
+  const savedLooks = useMemo<SavedLook[]>(() => {
+    const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
+    for (const item of userItems) hydrationItems.set(item.id, item);
+    return savedLooksFeed.looks.map((look) => ({
+      ...look,
+      items: (look.items ?? []).map((item) => hydrateItemImage(item, hydrationItems)),
+    }));
+  }, [catalog, savedLooksFeed.looks, userItems]);
   const [preferences, setPreferences] = useState<StylePreferences>({ occasion: "any", goal: "balanced" });
-  const [locationPromptEnabled, setLocationPromptEnabled] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    try {
-      return window.localStorage.getItem(LOCATION_PROMPT_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  });
   const [pendingGenerateAnchors, setPendingGenerateAnchors] = useState<string[] | null>(null);
   const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
   const [manualCityInput, setManualCityInput] = useState<string>("");
@@ -152,8 +180,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   }
 
   function toggleLocationPrompt(enabled: boolean) {
-    setLocationPromptEnabled(enabled);
     safeSetStorage(LOCATION_PROMPT_KEY, String(enabled));
+    onLocationPromptToggle(enabled);
     showToast(enabled ? "Location & weather prompt enabled" : "Location & weather prompt turned off");
   }
 
@@ -163,171 +191,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     if (!user) return;
     const supabase = createClient();
     const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
-
-    // Avatars — fetch DB rows, generate signed URLs for display
-    try {
-      const { data: avRows } = await supabase
-        .from("avatars")
-        .select("id, storage_path")
-        .order("created_at", { ascending: true });
-
-      const cached = JSON.parse(localStorage.getItem(userKey(AV_KEY, user.id)) ?? "[]") as Avatar[];
-      const cachedMap = new Map(cached.map((c) => [c.id, c]));
-      const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
-
-      if (avRows && avRows.length > 0) {
-        const loaded: Avatar[] = await Promise.all(
-          avRows.map(async (row: { id: string; storage_path: string }) => {
-            // Signed URL must be fetched server-side; use the API route.
-            const res = await fetch(`/api/avatar/${row.id}/url`);
-            const d = await res.json() as { signedUrl?: string };
-            const existing = cachedMap.get(row.id);
-            return {
-              id: row.id,
-              storagePath: row.storage_path,
-              url: d.signedUrl ?? (existing?.url?.startsWith("data:") ? existing.url : existing?.url ?? ""),
-              isCutout: existing?.isCutout ?? false,
-            };
-          }),
-        );
-        setAvatars(loaded);
-        const chosen = (savedActiveId && loaded.find((a) => a.id === savedActiveId))
-          || loaded[0]
-          || null;
-        setActiveAvatarId(chosen?.id ?? null);
-        setCustomPhoto(chosen?.url ?? null);
-        safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(loaded));
-      } else {
-        // Fall back to localStorage (guest or first visit)
-        setAvatars(cached);
-        const chosen = (savedActiveId && cached.find((a) => a.id === savedActiveId))
-          || cached[0]
-          || null;
-        setActiveAvatarId(chosen?.id ?? null);
-        setCustomPhoto(chosen?.url ?? null);
-      }
-    } catch {
-      const cached = JSON.parse(localStorage.getItem(userKey(AV_KEY, user.id)) ?? "[]") as Avatar[];
-      const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
-      setAvatars(cached);
-      const chosen = (savedActiveId && cached.find((a) => a.id === savedActiveId))
-        || cached[0]
-        || null;
-      setActiveAvatarId(chosen?.id ?? null);
-      setCustomPhoto(chosen?.url ?? null);
-    }
-
-    // Wardrobe items — DB rows carry metadata; image served from Storage via signed URL
-    try {
-      const { data: wRows } = await supabase
-        .from("wardrobe_items")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (wRows && wRows.length > 0) {
-        const items: Item[] = await Promise.all(
-          wRows.map(async (row: Record<string, unknown>) => {
-            const res = await fetch(`/api/wardrobe/${row.id}/url`);
-            const d = await res.json() as { signedUrl?: string };
-            const rawStyles = (row.styles as string[]) ?? [];
-            const storedSlots = rawStyles
-              .filter((s) => s.startsWith("slot:"))
-              .map((s) => s.slice(5));
-            const cleanStyles = rawStyles.filter((s) => !s.startsWith("slot:"));
-            const defaultSlot =
-              (row.category as string) === "bottom" ? "bottom"
-              : (row.category as string) === "shoe" ? "shoe"
-              : (row.category as string) === "accessory" ? "accessory"
-              : (row.category as string) === "dress" ? "dress"
-              : (row.layer as string) === "outer" ? "outerwear" : "top";
-            let slots = storedSlots.length > 0 ? storedSlots : [defaultSlot];
-            let layer = row.layer as string | null;
-
-            const candidateItem: Item = {
-              id: row.id as string,
-              slot: slots[0] ?? defaultSlot,
-              slots,
-              title: row.title as string,
-              color: (row.dominant_color as string) ?? "#8A8480",
-              palette: (row.palette as string) ?? "neutral",
-              image: d.signedUrl ?? "",
-              category: row.category as string,
-              layer,
-              formality: (row.formality as number) ?? 2,
-              fit: (row.fit as string) ?? "regular",
-              color_role: (row.color_role as string) ?? "neutral",
-              subcategory: row.subcategory as string | undefined,
-              seasons: (row.seasons as string[]) ?? [],
-              styles: cleanStyles,
-              material: row.material as string | undefined,
-              description: row.description as string | undefined,
-              source: "user" as const,
-              semantics: normalizeGarmentSemantics(row.semantics),
-            };
-            const hadStoredSemantics = Object.keys(candidateItem.semantics ?? {}).length > 0;
-            if (!hadStoredSemantics) candidateItem.semantics = inferLegacyGarmentSemantics(candidateItem);
-
-            // Auto-repair legacy shirts/sweaters that were over-broadly tagged as mid-layer outerwear
-            if (
-              candidateItem.category === "upper" &&
-              layer === "mid" &&
-              !isSubstantialLayerPiece(candidateItem)
-            ) {
-              layer = "base";
-              slots = slots.filter((s) => s !== "outerwear");
-              if (!slots.length) slots = ["top"];
-              candidateItem.layer = layer;
-              candidateItem.slots = slots;
-              candidateItem.slot = slots[0]!;
-            }
-
-            // If an existing upper item in DB never had explicit slot:* tags, infer smart roles
-            // (e.g. ["innerwear", "top"] for tees, ["top", "outerwear"] for camp collar / half-zip / overshirts)
-            if (storedSlots.length === 0 && candidateItem.category === "upper") {
-              const inferred = inferSmartUpperSlots(candidateItem);
-              if (inferred.length > 0) {
-                slots = inferred;
-                candidateItem.slots = slots;
-                candidateItem.slot = slots[0]!;
-                if (slots.includes("outerwear") && slots.includes("top")) {
-                  candidateItem.layer = "mid";
-                } else if (slots.includes("outerwear") && !slots.includes("top")) {
-                  candidateItem.layer = "outer";
-                } else {
-                  candidateItem.layer = "base";
-                }
-              }
-            }
-
-            if (storedSlots.length === 0 || !hadStoredSemantics) {
-              void supabase
-                .from("wardrobe_items")
-                .update({
-                  layer: candidateItem.layer ?? null,
-                  styles: [...cleanStyles, ...slots.map((s) => `slot:${s}`)],
-                  semantics: candidateItem.semantics ?? {},
-                })
-                .eq("id", candidateItem.id);
-            }
-
-            return candidateItem;
-          }),
-        );
-        const dbIds = new Set(items.map((i) => i.id));
-        const cached = JSON.parse(localStorage.getItem(userKey(WARDROBE_KEY, user.id)) ?? "[]") as Item[];
-        const merged = [...items, ...cached.filter((c) => !dbIds.has(c.id))];
-        for (const item of merged) hydrationItems.set(item.id, item);
-        setUserItems(merged);
-        safeSetStorage(userKey(WARDROBE_KEY, user.id), JSON.stringify(merged));
-      } else {
-        const cached = JSON.parse(localStorage.getItem(userKey(WARDROBE_KEY, user.id)) ?? "[]") as Item[];
-        for (const item of cached) hydrationItems.set(item.id, item);
-        setUserItems((prev) => (prev.length > 0 && cached.length === 0 ? prev : cached));
-      }
-    } catch {
-      const cached = JSON.parse(localStorage.getItem(userKey(WARDROBE_KEY, user.id)) ?? "[]") as Item[];
-      for (const item of cached) hydrationItems.set(item.id, item);
-      setUserItems((prev) => (prev.length > 0 && cached.length === 0 ? prev : cached));
-    }
+    for (const item of peekWardrobeFeed(user.id)) hydrationItems.set(item.id, item);
 
     // Preferences
     try {
@@ -365,31 +229,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     }
     const cachedLocks = JSON.parse(localStorage.getItem(userKey(LOCKS_KEY, user.id)) ?? "[]") as unknown;
     setLockedItemIds(Array.isArray(cachedLocks) ? cachedLocks.filter((id): id is string => typeof id === "string") : []);
-
-    // Saved looks
-    try {
-      const res = await fetch("/api/looks");
-      if (res.ok) {
-        const { looks } = await res.json() as { looks: SavedLook[] };
-        if (Array.isArray(looks) && looks.length > 0) {
-          const hydratedLooks = looks.map((l) => ({
-            ...l,
-            items: (l.items ?? []).map((entry) => hydrateItemImage(entry, hydrationItems)),
-          }));
-          setSavedLooks(hydratedLooks);
-          safeSetStorage(userKey(LOOKS_KEY, user.id), JSON.stringify(hydratedLooks.map(stripSavedLookImages)));
-        } else {
-          setSavedLooks([]);
-          safeSetStorage(userKey(LOOKS_KEY, user.id), "[]");
-        }
-      } else {
-        const cached = JSON.parse(localStorage.getItem(userKey(LOOKS_KEY, user.id)) ?? "[]") as SavedLook[];
-        setSavedLooks(cached);
-      }
-    } catch {
-      const cached = JSON.parse(localStorage.getItem(userKey(LOOKS_KEY, user.id)) ?? "[]") as SavedLook[];
-      setSavedLooks(cached);
-    }
 
     // Check if this is an actual user account switch
     const isActualUserSwitch = prevUserIdRef.current !== null && prevUserIdRef.current !== user.id;
@@ -454,23 +293,24 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     void loadFromDb();
   }, [user, loadFromDb]);
 
-  function persistUserItems(next: Item[]) {
-    if (!user) return;
-    setUserItems(next);
-    safeSetStorage(userKey(WARDROBE_KEY, user.id), JSON.stringify(next));
-  }
+  useEffect(() => {
+    if (!user || !avatarFeed.hydrated) return;
+    const savedActiveId = localStorage.getItem(userKey(ACTIVE_AV_KEY, user.id));
+    const chosen = avatars.find((avatar) => avatar.id === activeAvatarId)
+      ?? avatars.find((avatar) => avatar.id === savedActiveId)
+      ?? avatars[0]
+      ?? null;
+    // Avatar feed hydration is an external-store synchronization.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveAvatarId(chosen?.id ?? null);
+    setCustomPhoto(chosen?.url ?? null);
+  }, [activeAvatarId, avatarFeed.hydrated, avatars, user]);
 
   function addUserItem(itemOrItems: Item | Item[]) {
     const incoming = Array.isArray(itemOrItems) ? itemOrItems : [itemOrItems];
     if (!incoming.length) return;
 
-    setUserItems((prev) => {
-      const next = [...incoming, ...prev];
-      if (user) {
-        safeSetStorage(userKey(WARDROBE_KEY, user.id), JSON.stringify(next));
-      }
-      return next;
-    });
+    wardrobeFeed.mutate((prev) => [...incoming, ...prev.filter((item) => !incoming.some((next) => next.id === item.id))]);
 
     if (incoming.length === 1) {
       showToast(`Added "${incoming[0]!.title}" to your wardrobe`);
@@ -480,7 +320,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
     // Persist each item to Supabase Storage + wardrobe_items table
     if (user && !isGuest) {
-      const uid = user.id;
       void (async () => {
         let failed = 0;
         for (const item of incoming) {
@@ -501,15 +340,13 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             }
             const data = await res.json() as { signedUrl?: string; itemId?: string };
             if (data.signedUrl) {
-              setUserItems((prev) => {
-                const updated = prev.map((existing) =>
+              wardrobeFeed.mutate((prev) =>
+                prev.map((existing) =>
                   existing.id === item.id
                     ? { ...existing, id: data.itemId ?? existing.id, image: data.signedUrl! }
                     : existing,
-                );
-                safeSetStorage(userKey(WARDROBE_KEY, uid), JSON.stringify(updated));
-                return updated;
-              });
+                ),
+              );
             }
           } catch {
             failed++;
@@ -523,13 +360,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   }
 
   function removeUserItem(id: string) {
-    setUserItems((prev) => {
-      const next = prev.filter((i) => i.id !== id);
-      if (user) {
-        safeSetStorage(userKey(WARDROBE_KEY, user.id), JSON.stringify(next));
-      }
-      return next;
-    });
+    wardrobeFeed.mutate((prev) => prev.filter((i) => i.id !== id));
     setEquipped((prev) => prev.filter((i) => i.id !== id));
     if (activeItem?.id === id) setActiveItem(null);
     // Delete from DB + Storage in background
@@ -552,11 +383,10 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       ? (hasOuter && (hasTop || hasInner) ? "mid" : hasOuter ? "outer" : "base")
       : null;
 
-    let updatedItemStyles: string[] = [];
-    setUserItems((prev) => {
-      const next = prev.map((it) => {
+    const updatedItemStyles = userItems.find((item) => item.id === id)?.styles ?? [];
+    wardrobeFeed.mutate((prev) =>
+      prev.map((it) => {
         if (it.id !== id) return it;
-        updatedItemStyles = it.styles ?? [];
         return {
           ...it,
           slot: primary,
@@ -564,12 +394,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
           category,
           layer,
         };
-      });
-      if (user) {
-        safeSetStorage(userKey(WARDROBE_KEY, user.id), JSON.stringify(next));
-      }
-      return next;
-    });
+      }),
+    );
 
     setEquipped((prev) =>
       prev.map((it) => (it.id === id ? { ...it, slot: primary, slots: nextSlots, category, layer } : it)),
@@ -583,16 +409,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     }).catch(() => {});
   }
 
-  function persistAvatars(next: Avatar[]) {
-    if (!user) return;
-    setAvatars(next);
-    safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(next));
-  }
-
   async function handleSaveAvatarFromModal(url: string, isCutout: boolean) {
-    const av: Avatar = { id: crypto.randomUUID(), url, isCutout };
-    const next = [...avatars, av];
-    persistAvatars(next);
+    const av: AvatarFeedItem = { id: crypto.randomUUID(), url, isCutout };
+    avatarFeed.mutate((current) => [...current, av]);
     setActiveAvatarId(av.id);
     setCustomPhoto(url);
     if (user) {
@@ -612,11 +431,11 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       }).then((r) => r.json()).then((d: { storagePath?: string; signedUrl?: string; error?: string }) => {
         if (d.error) { showToast(`Avatar upload: ${d.error}`); return; }
         if (d.storagePath) {
-          setAvatars((prev) => {
-            const updated = prev.map((a) => (a.id === av.id ? { ...a, storagePath: d.storagePath, url: d.signedUrl ?? a.url, isCutout } : a));
-            if (user) safeSetStorage(userKey(AV_KEY, user.id), JSON.stringify(updated));
-            return updated;
-          });
+          avatarFeed.mutate((current) => current.map((avatar) => (
+            avatar.id === av.id
+              ? { ...avatar, storagePath: d.storagePath, url: d.signedUrl ?? avatar.url, isCutout }
+              : avatar
+          )));
         }
       }).catch((e: unknown) => showToast(`Avatar upload failed: ${e instanceof Error ? e.message : String(e)}`));
     }
@@ -638,7 +457,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
   async function removeAvatar(id: string) {
     const next = avatars.filter((a) => a.id !== id);
-    persistAvatars(next);
+    avatarFeed.mutate(() => next);
     if (activeAvatarId === id) {
       const first = next[0] ?? null;
       setActiveAvatarId(first?.id ?? null);
@@ -649,6 +468,10 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       if (user) {
         safeSetStorage(userKey(ACTIVE_AV_KEY, user.id), first?.id ?? "");
       }
+    }
+    if (isGuest) {
+      showToast("Avatar removed");
+      return;
     }
     showToast("Deleting avatar from cloud storage…");
     try {
@@ -738,6 +561,27 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
     return event?.signal ?? null;
   }
 
+  function recordLearningSignal(
+    type: LearningEventType,
+    itemIds: string[],
+    roles: string[],
+    hardValid: boolean,
+  ) {
+    if (!user || !itemIds.length || itemIds.length !== roles.length) return;
+    void fetch("/api/learning-events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        type,
+        itemIds,
+        roles,
+        hardValid,
+        createdAt: Date.now(),
+      }),
+    });
+  }
+
   function submitLookFeedback(signal: OutfitFeedbackSignal) {
     if (!currentLook || !user) return;
     const event: OutfitFeedbackEvent = {
@@ -754,6 +598,14 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(event),
     });
+    if (signal === "dislike") {
+      recordLearningSignal(
+        "not_my_style",
+        currentLook.items.map((item) => item.id),
+        currentLook.roles,
+        true,
+      );
+    }
     showToast(signal === "like" ? "Saved — recommendations will learn from this look" : "Noted — similar combinations will rank lower");
   }
 
@@ -892,10 +744,24 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
           feedback: outfitFeedback,
         }),
       });
-      const data = await res.json();
+      const data = await res.json() as {
+        error?: string;
+        looks?: Look[];
+        usedAnchorIds?: string[];
+        releasedAnchorIds?: string[];
+        relaxed?: boolean;
+      };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       let looks: Look[] = data.looks ?? [];
-      if (!looks.length) throw new Error("No compatible outfits found. Try removing a conflicting piece.");
+      if (!looks.length) throw new Error("Your wardrobe needs at least one compatible top or dress and a matching bottom.");
+
+      const effectiveAnchorIds = Array.isArray(data.usedAnchorIds) ? data.usedAnchorIds : anchorIds;
+      const releasedAnchorIds = Array.isArray(data.releasedAnchorIds) ? data.releasedAnchorIds : [];
+      const availableItems = new Map([...catalog, ...userItems].map((item) => [item.id, item]));
+      const releasedTitles = releasedAnchorIds.map((id) => availableItems.get(id)?.title).filter((title): title is string => Boolean(title));
+      const recoveryWarning = data.relaxed && releasedAnchorIds.length
+        ? `Generated compatible outfits after releasing ${releasedTitles.length ? releasedTitles.join(", ") : `${releasedAnchorIds.length} conflicting selection${releasedAnchorIds.length === 1 ? "" : "s"}`}.`
+        : null;
 
       const stylist = await fetch("/api/stylist/rerank", {
         method: "POST",
@@ -903,7 +769,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
         body: JSON.stringify({
           candidates: looks,
           wardrobeItems: userItems,
-          anchors: anchorIds,
+          anchors: effectiveAnchorIds,
           recentlyUsedItemIds,
           seed,
           preferences: effectivePreferences,
@@ -914,7 +780,8 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       if (stylist.ok && Array.isArray(styled.looks) && styled.looks.length) looks = styled.looks;
       const source = styled.source === "gemini" ? "gemini" : "deterministic";
       setStylistSource(source);
-      if (styled.warning) setStylistWarning(styled.warning);
+      const combinedWarning = [recoveryWarning, styled.warning].filter(Boolean).join(" ");
+      if (combinedWarning) setStylistWarning(combinedWarning);
 
       const top = looks[0]!;
       const recs = looks.slice(0, 3);
@@ -923,7 +790,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       setEquipped(top.items);
       setActiveItem(top.items[0] ?? null);
 
-      const anchorSet = new Set(anchorIds);
+      const anchorSet = new Set(effectiveAnchorIds);
       const newlyUsed = recs.flatMap((l) => l.items.map((it) => it.id)).filter((id) => !anchorSet.has(id));
       setRecentlyUsedItemIds((prev) => [...new Set([...newlyUsed, ...prev])].slice(0, 14));
 
@@ -941,9 +808,11 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             ? "Expressive choice"
             : "Balanced choice";
       showToast(
-        styled.warning
-          ? `AI visual judge unavailable — deterministic engine ranked ${Math.min(3, looks.length)} looks`
-          : `${source === "gemini" ? "Gemini stylist" : "Outfit engine"} ranked ${Math.min(3, looks.length)} looks · ${modeLabel}`,
+        recoveryWarning
+          ? recoveryWarning
+          : styled.warning
+            ? `AI visual judge unavailable — deterministic engine ranked ${Math.min(3, looks.length)} looks`
+            : `${source === "gemini" ? "Gemini stylist" : "Outfit engine"} ranked ${Math.min(3, looks.length)} looks · ${modeLabel}`,
       );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -1095,6 +964,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   function addToBag() {
     if (equipped.length === 0) return;
     setCart((prev) => [...prev, ...equipped]);
+    setBagOpen(true);
     showToast(`${equipped.length} item${equipped.length !== 1 ? "s" : ""} added to bag`);
   }
 
@@ -1107,49 +977,135 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
   }
 
   // ---- lookbook: save/review outfits, persisted ----
-  function persistLooks(next: SavedLook[]) {
-    if (!user) return;
-    setSavedLooks(next);
-    safeSetStorage(userKey(LOOKS_KEY, user.id), JSON.stringify(next.map(stripSavedLookImages)));
-  }
   const lookItems = () => (equipped.length ? equipped : currentLook?.items ?? []);
 
-  function saveLook() {
+  /** The rendered outfit on the stage as a Look, or null when nothing has been rendered. */
+  function renderedLook(): SavedLookFeedItem | null {
     const image = tryOnResult ?? mockPreview?.garment;
     const items = lookItems();
-    if (!image || !items.length) { showToast("Render a look first"); return; }
-    const currentRenderPath = tryOnRenderPath;
-    const look: SavedLook = {
+    if (!image || !items.length) return null;
+    return {
       id: crypto.randomUUID(),
       image,
-      renderPath: currentRenderPath,
+      renderPath: tryOnRenderPath,
+      previewPath: null,
+      outfitDocumentId: null,
+      origin: "generated",
       formula: currentLook?.formula ?? "custom",
-      stylistTitle: currentLook?.stylistTitle,
-      cohesion: currentLook?.cohesion,
+      stylistTitle: currentLook?.stylistTitle ?? null,
+      cohesion: currentLook?.cohesion ?? null,
       items,
+      roles: currentLook?.items.length === items.length ? currentLook.roles : items.map((item) => item.slot),
+      hardValid: true,
       createdAt: Date.now(),
     };
-    persistLooks([look, ...savedLooks]);
+  }
+
+  function shareLook() {
+    const look = renderedLook();
+    if (look) onShareLook?.(look);
+    else showToast("Render a look first");
+  }
+
+  function saveLook() {
+    const look = renderedLook();
+    if (!look) { showToast("Render a look first"); return; }
+    savedLooksFeed.mutate((current) => [look, ...current.filter((entry) => entry.id !== look.id)]);
     showToast("Saved to your lookbook");
-    // Persist to DB in background
-    fetch("/api/looks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        id: look.id,
-        renderPath: currentRenderPath,
-        formula: currentLook?.formula ?? "custom",
-        stylistTitle: currentLook?.stylistTitle,
-        cohesion: currentLook?.cohesion,
-        reason: currentLook?.aiReason,
-        items,
-      }),
-    }).catch(() => {});
+    void (async () => {
+      try {
+        const response = await fetch("/api/looks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            id: look.id,
+            renderPath: look.renderPath,
+            formula: currentLook?.formula ?? "custom",
+            stylistTitle: currentLook?.stylistTitle,
+            cohesion: currentLook?.cohesion,
+            reason: currentLook?.aiReason,
+            items: look.items,
+            roles: look.roles,
+          }),
+        });
+        const body = await response.json().catch(() => ({})) as { error?: string; renderPath?: string | null };
+        if (!response.ok) throw new Error(body.error ?? `Save failed (${response.status}).`);
+        if (body.renderPath && body.renderPath !== look.renderPath) {
+          savedLooksFeed.mutate((current) => current.map((entry) => entry.id === look.id ? { ...entry, renderPath: body.renderPath ?? null } : entry));
+        }
+      } catch (error) {
+        savedLooksFeed.mutate((current) => current.filter((entry) => entry.id !== look.id));
+        showToast(`Could not save look: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
   }
   function removeLook(id: string) {
-    persistLooks(savedLooks.filter((l) => l.id !== id));
-    fetch(`/api/looks/${id}`, { method: "DELETE" }).catch(() => {});
+    const removed = savedLooksFeed.looks.find((look) => look.id === id);
+    const removedIndex = savedLooksFeed.looks.findIndex((look) => look.id === id);
+    savedLooksFeed.mutate((current) => current.filter((look) => look.id !== id));
+    void (async () => {
+      try {
+        const response = await fetch(`/api/looks/${id}`, { method: "DELETE" });
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        if (!response.ok) throw new Error(body.error ?? `Delete failed (${response.status}).`);
+        await savedLooksFeed.refresh();
+      } catch (error) {
+        if (removed) {
+          savedLooksFeed.mutate((current) => {
+            if (current.some((look) => look.id === id)) return current;
+            const next = [...current];
+            next.splice(Math.max(0, removedIndex), 0, removed);
+            return next;
+          });
+        }
+        showToast(`Could not delete look: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
   }
+  function wearSavedLook(look: SavedLook) {
+    if (!look.items.length) return;
+    setEquipped(look.items);
+    setActiveItem(look.items[0] ?? null);
+    setCurrentLook(null);
+    setTryOnResult(null);
+    setTryOnRenderPath(null);
+    setMockPreview(null);
+    setLookbookOpen(false);
+    if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(look.items.map(stripItemImages)));
+    recordLearningSignal(
+      "worn",
+      look.items.map((item) => item.id),
+      look.roles?.length === look.items.length ? look.roles : look.items.map((item) => item.slot),
+      look.hardValid ?? true,
+    );
+    showToast("Look equipped — recommendations will learn from it");
+  }
+  async function exportCurrentWebP() {
+    const image = tryOnResult ?? mockPreview?.garment;
+    if (!image) return;
+    setIsExporting(true);
+    try {
+      const blob = await imageToWebPBlob(image);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `thelook-fitting-${new Date().toISOString().slice(0, 10)}.webp`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Fitting Room WebP exported.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "WebP export failed.");
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
+  useImperativeHandle(ref, () => ({ exportWebP: exportCurrentWebP, wearSavedLook }));
+
+  useEffect(() => {
+    onExportAvailabilityChange?.(Boolean(tryOnResult ?? mockPreview?.garment), isExporting);
+  }, [isExporting, mockPreview?.garment, onExportAvailabilityChange, tryOnResult]);
+
   function openCurrentLook() {
     const image = tryOnResult ?? mockPreview?.garment;
     if (!image) return;
@@ -1163,21 +1119,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
 
   return (
     <div className="min-h-screen bg-[#F7F5F0] text-[#1A1A1A] antialiased">
-      <TopBar
-        cartCount={cart.length}
-        onBagClick={() => setBagOpen(true)}
-        savedCount={savedLooks.length}
-        onLookbookClick={() => setLookbookOpen(true)}
-        soundEnabled={sounds.enabled}
-        onSoundToggle={sounds.toggle}
-        locationPromptEnabled={locationPromptEnabled}
-        onLocationPromptToggle={toggleLocationPrompt}
-        activeWeather={preferences.weather ?? null}
-        onClearWeather={() => updatePreferences({ ...preferences, weather: null })}
-        accountLabel={isVerifiedAccount ? (user?.email ?? "Account") : "Guest wardrobe"}
-        isGuest={isGuest}
-        onAccountClick={() => setAccountOpen(true)}
-      />
       <main className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
           <AvatarStage
@@ -1191,12 +1132,16 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             activeAvatarId={activeAvatarId}
             onSelectAvatar={selectAvatar}
             onRemoveAvatar={removeAvatar}
+            hasMoreAvatars={!isGuest && avatarFeed.hasMore}
+            isLoadingMoreAvatars={avatarFeed.loadingMore}
+            onLoadMoreAvatars={() => { void avatarFeed.loadMore(); }}
             onOpenUploadModal={() => setAvatarUploadOpen(true)}
             onTryOn={runTryOn}
             onPrevAvatar={() => cycleAvatar(-1)}
             onNextAvatar={() => cycleAvatar(1)}
             onSaveLook={saveLook}
             onOpenLook={openCurrentLook}
+            onShareLook={onShareLook && shareLook}
           />
           <WearingPanel
             equipped={equipped}
@@ -1212,6 +1157,7 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
             stylistWarning={stylistWarning}
             recommendedLooks={recommendedLooks}
             onSelectLook={chooseRecommendedLook}
+            onEditInStudio={onEditInStudio}
             onClearSuggestions={clearSuggestions}
             onClearAll={clearAllEquipped}
             feedbackSignal={feedbackForLook(currentLook)}
@@ -1230,6 +1176,9 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
           onAdd={(row) => setAddModal(row)}
           onRemoveUserItem={removeUserItem}
           onUpdateUserItemSlots={updateUserItemSlots}
+          hasMore={wardrobeFeed.hasMore}
+          loadingMore={wardrobeFeed.loadingMore}
+          onLoadMore={wardrobeFeed.loadMore}
         />
       </main>
       <AddItemModal
@@ -1381,7 +1330,11 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
         looks={savedLooks}
         onClose={() => setLookbookOpen(false)}
         onOpen={(l) => { setLookbookOpen(false); setDetailLook({ image: l.image, items: l.items, label: "Saved Look" }); }}
+        onWear={wearSavedLook}
         onRemove={removeLook}
+        hasMore={savedLooksFeed.hasMore}
+        loadingMore={savedLooksFeed.loadingMore}
+        onLoadMore={savedLooksFeed.loadMore}
       />
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}
       {toast && (
@@ -1392,4 +1345,6 @@ export default function FittingRoom({ catalog }: { catalog: Item[] }) {
       )}
     </div>
   );
-}
+});
+
+export default FittingRoom;

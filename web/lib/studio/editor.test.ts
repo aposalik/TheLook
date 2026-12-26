@@ -7,7 +7,9 @@ import {
   createEditorState,
   deleteSelected,
   redo,
+  replaceGarment,
   sendBackward,
+  toggleNodeLock,
   transformNode,
   undo,
 } from "./editor";
@@ -96,4 +98,29 @@ test("caps command history at one hundred snapshots", () => {
     state = transformNode(state, id, { x: (index % 80) / 100 });
   }
   assert.equal(state.past.length, 100);
+});
+
+const jacket: Item = { ...top, id: "jacket", slot: "outerwear", title: "Jacket", layer: "outer" };
+
+test("replaces a garment in place as one exactly reversible step", () => {
+  let state = addGarment(addGarment(createEditorState(), top), bottom);
+  const id = state.present.nodes[0]!.id;
+  state = toggleNodeLock(transformNode(state, id, { x: 0.1, y: 0.2, width: 0.5, height: 0.6, rotation: 12 }), id);
+  const original = state.present.nodes[0]!;
+  const replaced = replaceGarment(state, id, jacket);
+
+  assert.equal(replaced.past.length, state.past.length + 1);
+  assert.deepEqual(replaced.present.nodes[0], { ...original, item: jacket, wearingRole: "base" });
+  assert.equal(replaced.present.nodes[1], state.present.nodes[1]);
+  assert.equal(replaced.present.selectedNodeId, id);
+  assert.deepEqual(undo(replaced).present, state.present);
+  assert.deepEqual(redo(undo(replaced)).present, replaced.present);
+});
+
+test("replacing is a no-op for a missing node or a garment already on the canvas", () => {
+  const state = addGarment(addGarment(createEditorState(), top), bottom);
+  const id = state.present.nodes[0]!.id;
+  assert.equal(replaceGarment(state, "gone", jacket), state);
+  assert.equal(replaceGarment(state, id, bottom), state);
+  assert.equal(replaceGarment(state, id, top), state);
 });

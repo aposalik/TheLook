@@ -1,21 +1,36 @@
 import type { Item } from "../recommend";
 import {
   MAX_STUDIO_NODES,
+  addGarment,
   createEditorState,
+  inferWearingRole,
   type StudioEditorState,
   type StudioNode,
 } from "./editor";
 
-export const STUDIO_SCHEMA_VERSION = 1 as const;
+export { inferWearingRole };
+
+export const STUDIO_SCHEMA_VERSION = 2 as const;
 export const STUDIO_ASPECT_RATIOS = ["4:5", "3:4", "1:1", "9:16"] as const;
 export const STUDIO_DOCUMENT_STATUSES = ["draft", "saved", "archived"] as const;
 export const STUDIO_WEARING_ROLES = ["base", "mid", "outer", "bottom", "shoe", "accessory"] as const;
+export const STUDIO_TEMPLATE_IDS = ["blank", "flat-lay", "editorial", "packing-board"] as const;
+
+export const MAX_STUDIO_OCCASION_LENGTH = 80;
+export const MAX_STUDIO_NOTES_LENGTH = 1000;
 
 export type StudioAspectRatio = (typeof STUDIO_ASPECT_RATIOS)[number];
 export type StudioDocumentStatus = (typeof STUDIO_DOCUMENT_STATUSES)[number];
 export type StudioWearingRole = (typeof STUDIO_WEARING_ROLES)[number];
+export type StudioTemplateId = (typeof STUDIO_TEMPLATE_IDS)[number];
 export type StudioItemSource = "catalog" | "user";
 export type StudioItemSnapshot = Omit<Item, "image">;
+
+export type StudioPlanningMetadata = {
+  occasion: string;
+  date: string | null;
+  notes: string;
+};
 
 export type StudioDocumentNode = {
   id: string;
@@ -44,6 +59,8 @@ export type OutfitStudioDocument = {
     type: "solid" | "gradient" | "transparent";
     value: string;
   };
+  templateId: StudioTemplateId;
+  planning: StudioPlanningMetadata;
   nodes: StudioDocumentNode[];
   revision: number;
   status: StudioDocumentStatus;
@@ -56,7 +73,8 @@ export type StudioDocumentValidation = {
   errors: string[];
 };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -70,6 +88,18 @@ function isIsoDate(value: unknown): value is string {
   return typeof value === "string" && value.length >= 20 && Number.isFinite(Date.parse(value));
 }
 
+function isLocalDate(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== "string" || !LOCAL_DATE_RE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year!, month! - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month! - 1 && parsed.getUTCDate() === day;
+}
+
+function emptyPlanning(): StudioPlanningMetadata {
+  return { occasion: "", date: null, notes: "" };
+}
+
 function itemSource(item: Item): StudioItemSource {
   return item.source === "user" ? "user" : "catalog";
 }
@@ -80,13 +110,14 @@ function snapshotItem(item: Item): StudioItemSnapshot {
   return snapshot as StudioItemSnapshot;
 }
 
-export function inferWearingRole(item: Item): StudioWearingRole {
-  if (item.category === "bottom" || item.slot === "bottom") return "bottom";
-  if (item.category === "shoe" || item.slot === "shoe") return "shoe";
-  if (item.category === "accessory" || item.slot === "accessory") return "accessory";
-  if (item.layer === "outer" || item.slot === "outerwear") return "outer";
-  if (item.layer === "mid") return "mid";
-  return "base";
+export function lookRoleToStudioRole(item: Item, role?: string): StudioWearingRole {
+  if (role === "base" || role === "top" || role === "innerwear") return "base";
+  if (role === "mid" || role === "overshirt") return "mid";
+  if (role === "outer" || role === "outerwear") return "outer";
+  if (role === "bottom") return "bottom";
+  if (role === "shoe" || role === "shoes") return "shoe";
+  if (role === "accessory") return "accessory";
+  return inferWearingRole(item);
 }
 
 export function createStudioDocument({
@@ -107,12 +138,34 @@ export function createStudioDocument({
     title,
     aspectRatio: "4:5",
     background: { type: "solid", value: "#f4f0e8" },
+    templateId: "blank",
+    planning: emptyPlanning(),
     nodes: [],
     revision: 0,
     status: "draft",
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export function createStudioDocumentFromLook({
+  ownerId,
+  items,
+  roles,
+  title = "Suggested outfit",
+  now = new Date().toISOString(),
+}: {
+  ownerId: string;
+  items: Item[];
+  roles: string[];
+  title?: string;
+  now?: string;
+}): OutfitStudioDocument {
+  let editor = createEditorState();
+  items.slice(0, MAX_STUDIO_NODES).forEach((item, index) => {
+    editor = addGarment(editor, item, undefined, lookRoleToStudioRole(item, roles[index]));
+  });
+  return editorStateToDocument(editor, createStudioDocument({ ownerId, title, now }), now);
 }
 
 export function duplicateStudioDocument(
@@ -161,7 +214,7 @@ export function editorStateToDocument(
         opacity: 1,
         flipX: false,
         locked: node.locked,
-        wearingRole: inferWearingRole(node.item),
+        wearingRole: node.wearingRole ?? inferWearingRole(node.item),
       })),
   };
 }
@@ -195,6 +248,7 @@ export function documentToEditorState(
       rotation: node.rotation,
       zIndex: node.zIndex,
       locked: node.locked,
+      wearingRole: node.wearingRole,
     };
   });
   return createEditorState(nodes);
@@ -210,6 +264,7 @@ export function validateStudioDocument(value: unknown): StudioDocumentValidation
   if (typeof value.title !== "string" || value.title.trim().length < 1 || value.title.length > 120) errors.push("Document title must contain 1–120 characters.");
   if (!STUDIO_ASPECT_RATIOS.includes(value.aspectRatio as StudioAspectRatio)) errors.push("Document aspect ratio is unsupported.");
   if (!STUDIO_DOCUMENT_STATUSES.includes(value.status as StudioDocumentStatus)) errors.push("Document status is invalid.");
+  if (!STUDIO_TEMPLATE_IDS.includes(value.templateId as StudioTemplateId)) errors.push("Document template is invalid.");
   if (!Number.isInteger(value.revision) || (value.revision as number) < 0) errors.push("Document revision must be a non-negative integer.");
   if (!isIsoDate(value.createdAt) || !isIsoDate(value.updatedAt)) errors.push("Document timestamps must be valid ISO dates.");
 
@@ -218,6 +273,18 @@ export function validateStudioDocument(value: unknown): StudioDocumentValidation
   } else {
     if (!["solid", "gradient", "transparent"].includes(String(value.background.type))) errors.push("Document background type is invalid.");
     if (typeof value.background.value !== "string" || value.background.value.length > 200) errors.push("Document background value is invalid.");
+  }
+
+  if (!isRecord(value.planning)) {
+    errors.push("Document planning metadata must be an object.");
+  } else {
+    if (typeof value.planning.occasion !== "string" || value.planning.occasion.length > MAX_STUDIO_OCCASION_LENGTH) {
+      errors.push(`Planning occasion must contain at most ${MAX_STUDIO_OCCASION_LENGTH} characters.`);
+    }
+    if (!isLocalDate(value.planning.date)) errors.push("Planning date must be a valid local date or null.");
+    if (typeof value.planning.notes !== "string" || value.planning.notes.length > MAX_STUDIO_NOTES_LENGTH) {
+      errors.push(`Planning notes must contain at most ${MAX_STUDIO_NOTES_LENGTH} characters.`);
+    }
   }
 
   if (!Array.isArray(value.nodes)) {
@@ -266,9 +333,20 @@ export function validateStudioDocument(value: unknown): StudioDocumentValidation
 }
 
 export function parseStudioDocument(value: unknown): OutfitStudioDocument {
-  const result = validateStudioDocument(value);
+  const migrated = migrateStudioDocument(value);
+  const result = validateStudioDocument(migrated);
   if (!result.ok) throw new Error(result.errors.join(" "));
-  return value as OutfitStudioDocument;
+  return migrated as OutfitStudioDocument;
+}
+
+export function migrateStudioDocument(value: unknown): unknown {
+  if (!isRecord(value) || value.schemaVersion !== 1) return value;
+  return {
+    ...value,
+    schemaVersion: STUDIO_SCHEMA_VERSION,
+    templateId: "blank",
+    planning: emptyPlanning(),
+  };
 }
 
 export function serializeStudioDocument(document: OutfitStudioDocument): string {
