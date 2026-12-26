@@ -12,6 +12,7 @@ import {
   LayoutTemplate,
   Lock,
   Redo2,
+  Replace,
   Save,
   ScanSearch,
   Sparkles,
@@ -33,17 +34,20 @@ import {
   createEditorState,
   deleteSelected,
   redo,
+  replaceGarment,
   selectNode,
   sendBackward,
   toggleNodeLock,
   transformNode,
   undo,
   type StudioEditorState,
+  type StudioNode,
 } from "@/lib/studio/editor";
 import { exportStudioPreview } from "@/lib/studio/export-preview";
 import { analyzeManualLook, type ManualLookAnalysis } from "@/lib/studio/analysis";
 import type { ManualGeminiCritique } from "@/lib/studio/gemini-critic";
 import { DEFAULT_SPLIT_POSITION } from "@/lib/studio/split-inspection";
+import ReplacementPanel from "./ReplacementPanel";
 import StudioArtboard from "./StudioArtboard";
 import { StudioPlanningPanel, StudioTemplateChooser } from "./StudioExpansionPanels";
 import WardrobeDock from "./WardrobeDock";
@@ -96,7 +100,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   active = true,
   onExportAvailabilityChange,
 }, ref) {
-  const { user, isVerifiedAccount } = useAuth();
+  const { user, isGuest, isVerifiedAccount } = useAuth();
   const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
@@ -111,6 +115,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   const [planningOpen, setPlanningOpen] = useState(false);
   const [splitInspectionNodeId, setSplitInspectionNodeId] = useState<string | null>(null);
   const [splitPosition, setSplitPosition] = useState(DEFAULT_SPLIT_POSITION);
+  const [replacingNodeId, setReplacingNodeId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -140,6 +145,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
 
   const selectStudioNode = useCallback((id: string | null) => {
     if (id !== splitInspectionNodeId) setSplitInspectionNodeId(null);
+    setReplacingNodeId(null);
     setEditor((current) => selectNode(current, id));
   }, [splitInspectionNodeId]);
 
@@ -150,6 +156,25 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
     setEditor((current) => addGarment(current, item, position));
   }, [editor.present.nodes.length, showToast]);
+
+  const closeReplacement = useCallback(() => setReplacingNodeId(null), []);
+
+  function replaceSelected(target: StudioNode, item: Item) {
+    setReplacingNodeId(null);
+    if (replaceGarment(editor, target.id, item) === editor) {
+      showToast("That garment is already on the canvas.");
+      return;
+    }
+    setEditor((current) => replaceGarment(current, target.id, item));
+    // These described the garment that just left the outfit.
+    setSplitInspectionNodeId(null);
+    setAnalysis(null);
+    setCritique(null);
+    setCritiqueWarning(null);
+    // The pick can come from a wardrobe page the feed has not loaded, and reopening a draft takes its images from the feed.
+    wardrobeFeed.mutate((items) => items.some((entry) => entry.id === item.id) ? items : [...items, item]);
+    showToast(`Swapped ${target.item.title} for ${item.title}.`);
+  }
 
   useEffect(() => {
     if (!active) return;
@@ -359,7 +384,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
         </div>
       </div>
 
-      <div className="mx-auto grid min-h-0 min-w-0 w-full max-w-[1600px] flex-1 gap-3 p-3 sm:p-4 lg:grid-cols-[210px_minmax(420px,1fr)_230px]">
+      <div className="mx-auto grid min-h-0 min-w-0 w-full max-w-[1600px] flex-1 grid-rows-[1fr_auto] gap-3 p-3 sm:p-4 lg:grid-cols-[210px_minmax(420px,1fr)_230px] lg:grid-rows-none">
         <aside className="hidden min-h-0 overflow-hidden rounded-[24px] border border-[#ded8cd] bg-[#f8f6f1] lg:flex lg:flex-col">
           <div className="border-b border-[#e2ddd4] px-4 py-3">
             <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#91877a]">Canvas order</p>
@@ -401,6 +426,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
           } : undefined}
         />
 
+        {/* Always present so selecting a garment does not shift the canvas under an active drag. */}
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-[#ded8cd] bg-[#f8f6f1] p-2 pl-4 lg:hidden">
+          <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[#514b43]">{selected ? selected.item.title : "Select a garment to swap it"}</p>
+          <button type="button" disabled={!selected} onClick={() => selected && setReplacingNodeId(selected.id)} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#292621] px-3 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"><Replace aria-hidden="true" className="h-3.5 w-3.5" />Find a replacement</button>
+        </div>
+
         <aside className="hidden rounded-[24px] border border-[#ded8cd] bg-[#f8f6f1] p-4 lg:block">
           <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#91877a]">Inspector</p>
           {selected ? (
@@ -409,6 +440,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
                 <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-white"><img src={selected.item.image} alt="" className="h-12 w-12 object-contain" /></span>
                 <div className="min-w-0"><p className="truncate text-xs font-bold">{selected.item.title}</p><p className="mt-1 text-[9px] capitalize text-[#91877a]">{selected.item.category ?? selected.item.slot}</p></div>
               </div>
+              <button type="button" onClick={() => setReplacingNodeId(selected.id)} className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#292621] px-3 text-[11px] font-semibold text-white hover:bg-[#3d3831]"><Replace aria-hidden="true" className="h-3.5 w-3.5" />Find a replacement</button>
               <label className="mt-5 block">
                 <span className="flex items-center justify-between text-[10px] font-semibold"><span>Rotation</span><span className="tabular-nums text-[#877867]">{Math.round(selected.rotation)}°</span></span>
                 <input
@@ -459,7 +491,20 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
         onClose={() => setTemplateChooserOpen(false)}
       />
 
-      {toast && <div role="status" className="fixed bottom-40 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</div>}
+      {active && selected && selected.id === replacingNodeId && (
+        <ReplacementPanel
+          nodes={editor.present.nodes}
+          target={selected}
+          localWardrobe={isGuest ? userItems : null}
+          onPick={(item) => replaceSelected(selected, item)}
+          onClose={closeReplacement}
+        />
+      )}
+
+      {/* The live region outlives each message; one inserted together with its text is often not announced. */}
+      <div role="status" className="pointer-events-none fixed bottom-40 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 text-center">
+        {toast && <p className="rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</p>}
+      </div>
     </main>
   );
 });
