@@ -584,6 +584,24 @@ test("9. Missing, nonexistent, and corrupt garment images do not break contact-s
   assert.ok((meta.width ?? 0) > 400 && (meta.height ?? 0) > 400);
 });
 
+test("10. Contact-sheet labels are drawn with the bundled font", async () => {
+  assert.match(process.env.FONTCONFIG_FILE ?? "", /assets\/fonts\/fonts\.conf$/);
+  const draw = (label: string) => sharp(Buffer.from(
+    `<svg width="120" height="24" xmlns="http://www.w3.org/2000/svg"><text x="4" y="16" font-family="sans-serif" font-size="14">${label}</text></svg>`,
+  )).raw().toBuffer();
+  // Without a usable font every character is the same box, so these two would match.
+  assert.notDeepEqual(await draw("111"), await draw("222"));
+});
+
+test("10b. Transparent garment cutouts sit on white in the contact sheet, not black", async () => {
+  const clear = await sharp({ create: { width: 60, height: 60, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+  const candidates = buildFiveCandidates(await buildSampleWardrobe()).slice(0, 1);
+  const { image } = await buildCandidateContactSheet(assignCandidateIds(candidates), { fetchImage: async () => clear });
+  // Centre of the first garment image: panel padding, slot padding and half the thumbnail.
+  const [r, g, b] = await sharp(Buffer.from(image.data, "base64")).extract({ left: 20 + 16 + 98, top: 20 + 44 + 6 + 32 + 72, width: 1, height: 1 }).raw().toBuffer();
+  assert.ok(Math.min(r!, g!, b!) > 240, `expected white, got ${r},${g},${b}`);
+});
+
 test("11. classifyCriticFailureWarning maps failures to safe user-facing messages", () => {
   const keyWarning = classifyCriticFailureWarning(
     new Error('Gemini (gemini-2.5-flash) 400: {"error":{"message":"API key not valid. Please pass a valid API key. sk-secret"}}'),

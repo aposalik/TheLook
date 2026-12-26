@@ -56,7 +56,7 @@ function userKey(base: string, userId: string) {
   return `${base}:${userId}`;
 }
 
-/** Strip large base64 image data before writing looks/items to localStorage to prevent quota errors */
+/** Drops base64 image data, which would overflow localStorage or Vercel's 4.5 MB request limit. */
 function stripItemImages(item: Item): Item {
   return item.image?.startsWith("data:image/") ? { ...item, image: "" } : item;
 }
@@ -733,12 +733,13 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
     try {
       const seed = Date.now() + generationSeedRef.current++;
+      const wardrobeItems = userItems.map(stripItemImages);
       const res = await fetch("/api/recommend", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           anchors: anchorIds,
-          wardrobeItems: userItems,
+          wardrobeItems,
           recentlyUsedItemIds,
           seed,
           preferences: effectivePreferences,
@@ -769,7 +770,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           candidates: looks,
-          wardrobeItems: userItems,
+          wardrobeItems,
           anchors: effectiveAnchorIds,
           recentlyUsedItemIds,
           seed,
@@ -779,6 +780,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       });
       const styled = await stylist.json() as { looks?: Look[]; source?: string; warning?: string };
       if (stylist.ok && Array.isArray(styled.looks) && styled.looks.length) looks = styled.looks;
+      looks = looks.map((look) => ({ ...look, items: look.items.map((item) => hydrateItemImage(item, availableItems)) }));
       const source = styled.source === "gemini" ? "gemini" : "deterministic";
       setStylistSource(source);
       const combinedWarning = [recoveryWarning, styled.warning].filter(Boolean).join(" ");
@@ -1025,7 +1027,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
             stylistTitle: currentLook?.stylistTitle,
             cohesion: currentLook?.cohesion,
             reason: currentLook?.aiReason,
-            items: look.items,
+            items: look.items.map(stripItemImages),
             roles: look.roles,
           }),
         });
