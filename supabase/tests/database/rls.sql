@@ -1,6 +1,6 @@
 begin;
 
-select plan(23);
+select plan(25);
 
 -- Create two local test identities. The test runs as postgres, then switches to
 -- the authenticated role and supplies each identity's JWT subject.
@@ -198,5 +198,17 @@ select is_empty(
   'Authenticated clients cannot read render settings'
 );
 
+select throws_ok(
+  $$insert into public.saved_looks (user_id, formula, preview_path)
+    values ('00000000-0000-0000-0000-000000000001', 'F1', '00000000-0000-0000-0000-000000000001/../../avatars/00000000-0000-0000-0000-000000000002/x.webp')$$,
+  '23514', null,
+  'A Look preview path cannot traverse out of the owner folder'
+);
+select throws_ok(
+  $$insert into public.saved_looks (user_id, formula, render_path)
+    values ('00000000-0000-0000-0000-000000000001', 'F1', '00000000-0000-0000-0000-000000000001/../x.jpg')$$,
+  '23514', null,
+  'A Look render path cannot traverse out of the owner folder'
+);
 select finish();
 rollback;

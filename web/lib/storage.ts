@@ -4,6 +4,7 @@
  * Never expose this module to the browser.
  */
 import { createClient } from "@supabase/supabase-js";
+import { isSafeStoragePath } from "./storage-path";
 
 export type StorageBucket = "avatars" | "wardrobe" | "renders" | "look-previews" | "shared-previews";
 
@@ -12,6 +13,10 @@ function serviceClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Supabase service-role key is not configured.");
   return createClient(url, key, { auth: { persistSession: false } });
+}
+
+function assertSafePath(path: string) {
+  if (!isSafeStoragePath(path)) throw new Error("Unsafe storage path.");
 }
 
 async function withStorageRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
@@ -36,6 +41,7 @@ export async function uploadToStorage(
   data: Buffer,
   contentType: string,
 ): Promise<void> {
+  assertSafePath(path);
   await withStorageRetry(async () => {
     const supabase = serviceClient();
     const { error } = await supabase.storage.from(bucket).upload(path, data, {
@@ -52,6 +58,7 @@ export async function signedUrl(
   path: string,
   expiresIn = 3600,
 ): Promise<string> {
+  assertSafePath(path);
   return withStorageRetry(async () => {
     const supabase = serviceClient();
     const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);
@@ -66,10 +73,11 @@ export async function signedUrls(
   paths: string[],
   expiresIn = 3600,
 ): Promise<Map<string, string>> {
-  if (paths.length === 0) return new Map();
+  const safePaths = paths.filter(isSafeStoragePath);
+  if (safePaths.length === 0) return new Map();
   return withStorageRetry(async () => {
     const supabase = serviceClient();
-    const { data, error } = await supabase.storage.from(bucket).createSignedUrls(paths, expiresIn);
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrls(safePaths, expiresIn);
     if (error || !data) throw new Error(`Could not batch-sign URLs (${bucket}): ${error?.message}`);
     return new Map(
       data.flatMap((entry) => entry.path && entry.signedUrl ? [[entry.path, entry.signedUrl] as const] : []),
@@ -82,15 +90,18 @@ export async function deleteFromStorage(
   bucket: StorageBucket,
   path: string | string[],
 ): Promise<void> {
+  const paths = [path].flat();
+  paths.forEach(assertSafePath);
   await withStorageRetry(async () => {
     const supabase = serviceClient();
-    const { error } = await supabase.storage.from(bucket).remove([path].flat());
+    const { error } = await supabase.storage.from(bucket).remove(paths);
     if (error) throw new Error(`Storage delete failed (${bucket}/${path}): ${error.message}`);
   });
 }
 
 /** Read an object's bytes from a private bucket. */
 export async function downloadFromStorage(bucket: StorageBucket, path: string): Promise<Buffer> {
+  assertSafePath(path);
   return withStorageRetry(async () => {
     const supabase = serviceClient();
     const { data, error } = await supabase.storage.from(bucket).download(path);
