@@ -76,8 +76,8 @@ export default function Lookbook({
 
   return (
     <>
-      {open && <button type="button" aria-label="Close Looks" className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />}
-      <aside ref={panelRef} tabIndex={-1} aria-hidden={!open} className={`fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col bg-white shadow-xl transition-transform ${open ? "translate-x-0" : "translate-x-full"}`}>
+      {open && <button type="button" aria-label="Close Looks" className="fixed inset-0 z-[75] bg-black/40" onClick={onClose} />}
+      <aside ref={panelRef} tabIndex={-1} aria-hidden={!open} className={`fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white transition-transform ${open ? "translate-x-0 shadow-xl" : "translate-x-full"}`}>
         <div className="border-b border-[#E8E3DB] px-6 pb-3 pt-4">
           <div className="flex items-center justify-between">
             <div><h2 className="text-base font-semibold text-[#1A1A1A]">Your collections</h2><p className="mt-0.5 text-[11px] text-[#8A8480]">Fitting Room renders and Studio outfits stay separate.</p></div>
@@ -98,27 +98,29 @@ export default function Lookbook({
           ) : (
             <div className="grid grid-cols-2 gap-3 p-4">
               {visibleLooks.map((look) => (
-                <article key={look.id} className="relative">
-                  <button type="button" onClick={() => onOpen(look)} className="block w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={{ aspectRatio: look.origin === "manual" ? "4 / 5" : "9 / 16" }}>
-                    {look.image ? <img src={look.image} alt={look.origin === "manual" ? "manual outfit" : "saved fitting room look"} className="h-full w-full object-cover" /> : (
-                      <div className="flex h-full w-full flex-col items-center justify-between bg-[#F7F5F0] p-3.5 text-[#8A8480]">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#C4A882]">{look.origin === "manual" ? "Manual Outfit" : "Fitting Look"}</span>
-                        <div className="my-auto grid w-full grid-cols-2 gap-1.5">{look.items.slice(0, 4).map((item) => <div key={item.id} className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-[#E8E3DB] bg-white p-1">{item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-xs">👕</span>}</div>)}</div>
-                        <p className="w-full truncate text-center text-[10px] font-medium text-[#1A1A1A]">{look.stylistTitle ?? `${look.items.length} pieces`}</p>
-                      </div>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      removeTriggerRef.current = event.currentTarget;
-                      setPendingRemoval(look);
-                    }}
-                    aria-label={`Delete ${look.stylistTitle ?? "saved look"}`}
-                    title="Delete look"
-                    className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-rose-700"
-                  ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
-                  {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-10 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
+                <article key={look.id}>
+                  <div className="relative">
+                    <button type="button" onClick={() => onOpen(look)} className="block w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={{ aspectRatio: look.origin === "manual" ? "4 / 5" : "9 / 16" }}>
+                      {look.image ? <img src={look.image} alt={look.origin === "manual" ? "manual outfit" : "saved fitting room look"} className="h-full w-full object-cover" /> : (
+                        <div className="flex h-full w-full flex-col items-center justify-between bg-[#F7F5F0] p-3.5 text-[#8A8480]">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#C4A882]">{look.origin === "manual" ? "Manual Outfit" : "Fitting Look"}</span>
+                          <div className="my-auto grid w-full grid-cols-2 gap-1.5">{look.items.slice(0, 4).map((item) => <div key={item.id} className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-[#E8E3DB] bg-white p-1">{item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-xs">👕</span>}</div>)}</div>
+                          <p className="w-full truncate text-center text-[10px] font-medium text-[#1A1A1A]">{look.stylistTitle ?? `${look.items.length} pieces`}</p>
+                        </div>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        removeTriggerRef.current = event.currentTarget;
+                        setPendingRemoval(look);
+                      }}
+                      aria-label={`Delete ${look.stylistTitle ?? "saved look"}`}
+                      title="Delete look"
+                      className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-rose-700"
+                    ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                    {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
+                  </div>
                   <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
                   <div className="mt-1.5 flex gap-1.5">
                     {onPlan && <LookAction label="Plan" icon={CalendarPlus} onClick={() => onPlan(look)} />}

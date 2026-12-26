@@ -7,7 +7,7 @@ export type DetailLook = { image: string; items: Item[]; label?: string };
 // piece it's wearing, labeled by slot.
 export default function LookDetail({ look, onClose }: { look: DetailLook; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
         <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-lg text-[#8A8480] hover:text-[#1A1A1A]">×</button>
         <h3 className="mb-5 text-center text-xs font-semibold uppercase tracking-[0.3em] text-[#8A8480]">{look.label ?? "The Look"}</h3>

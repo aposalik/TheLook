@@ -53,33 +53,34 @@ export default function TopBar({
 
   return (
     <header className="sticky top-0 z-[70] border-b border-[#E8E3DB] bg-[#F7F5F0]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-1.5 sm:px-8">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-1.5 sm:flex-nowrap sm:px-8">
+        {/* Phones: the mode switch drops to its own row so the actions never cover it. */}
+        <div className="contents min-w-0 items-center gap-3 sm:flex">
           <button type="button" onClick={() => onModeChange("fitting")} aria-label="Open TheLook Fitting Room" className="shrink-0">
-            <img src="/brand/thelook-logo-light.png" alt="TheLook" className="h-14 w-[94px] object-contain" />
+            <img src="/brand/thelook-logo-light.png" alt="TheLook" className="h-11 w-[74px] object-contain sm:h-14 sm:w-[94px]" />
           </button>
-          <div className="flex items-center gap-1 rounded-xl border border-[#E8E3DB] bg-white p-1" role="group" aria-label="Product mode">
+          <div className="order-last flex w-full items-center gap-1 rounded-xl border border-[#E8E3DB] bg-white p-1 sm:order-none sm:w-auto" role="group" aria-label="Product mode">
             <button
               type="button"
               onClick={() => onModeChange("fitting")}
               aria-pressed={mode === "fitting"}
-              className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider transition ${mode === "fitting" ? "bg-[#1A1A1A] text-white" : "text-[#72695F] hover:bg-[#EDE5D8] hover:text-[#1A1A1A]"}`}
+              className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider transition ${mode === "fitting" ? "bg-[#1A1A1A] text-white" : "text-[#72695F] hover:bg-[#EDE5D8] hover:text-[#1A1A1A]"}`}
             >
-              <span className="hidden sm:inline">Fitting Room</span><span className="sm:hidden">Fit</span>
+              Fitting Room
             </button>
             <button
               type="button"
               onClick={() => onModeChange("studio")}
               aria-pressed={mode === "studio"}
-              className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider transition ${mode === "studio" ? "bg-[#1A1A1A] text-white" : "text-[#72695F] hover:bg-[#EDE5D8] hover:text-[#1A1A1A]"}`}
+              className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider transition ${mode === "studio" ? "bg-[#1A1A1A] text-white" : "text-[#72695F] hover:bg-[#EDE5D8] hover:text-[#1A1A1A]"}`}
             >
-              <span className="hidden sm:inline">Outfit Studio</span><span className="sm:hidden">Studio</span>
+              Outfit Studio
             </button>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="relative">
+          <div className="sm:relative">
             <button
               type="button"
               onClick={() => setSettingsOpen((open) => !open)}
@@ -92,8 +93,9 @@ export default function TopBar({
             </button>
             {settingsOpen && (
               <>
-                <button type="button" aria-label="Close settings" className="fixed inset-0 z-40 cursor-default" onClick={() => setSettingsOpen(false)} />
-                <div role="dialog" aria-label="Workspace settings" className="absolute right-0 z-50 mt-2 w-80 space-y-4 rounded-2xl border border-[#E8E3DB] bg-white p-4 text-[#1A1A1A] shadow-xl">
+                {/* Sized to the screen: the header's blur would confine inset-0 to the header. */}
+                <button type="button" aria-label="Close settings" className="fixed left-0 top-0 z-40 h-dvh w-screen cursor-default" onClick={() => setSettingsOpen(false)} />
+                <div role="dialog" aria-label="Workspace settings" className="absolute inset-x-4 top-full z-50 mt-2 space-y-4 sm:left-auto sm:right-0 sm:w-80 rounded-2xl border border-[#E8E3DB] bg-white p-4 text-[#1A1A1A] shadow-xl">
                   <div className="flex items-center justify-between border-b border-[#E8E3DB] pb-2.5">
                     <p className="text-xs font-bold uppercase tracking-wider">Workspace Settings</p>
                     <button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings" title="Close settings" className="rounded-md p-1 text-[#8A8480] hover:bg-[#F7F5F0] hover:text-[#1A1A1A]"><X aria-hidden="true" className="h-4 w-4" /></button>
@@ -127,7 +129,7 @@ export default function TopBar({
             )}
           </div>
 
-          <div className="relative">
+          <div className="sm:relative">
             <button
               type="button"
               onClick={() => setToolsOpen((open) => !open)}
@@ -139,8 +141,8 @@ export default function TopBar({
             </button>
             {toolsOpen && (
               <>
-                <button type="button" aria-label="Close planning tools" className="fixed inset-0 z-40 cursor-default" onClick={() => setToolsOpen(false)} />
-                <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[#E8E3DB] bg-white p-2 text-[#1A1A1A] shadow-xl">
+                <button type="button" aria-label="Close planning tools" className="fixed left-0 top-0 z-40 h-dvh w-screen cursor-default" onClick={() => setToolsOpen(false)} />
+                <div className="absolute inset-x-4 top-full z-50 mt-2 rounded-2xl sm:left-auto sm:right-0 sm:w-72 border border-[#E8E3DB] bg-white p-2 text-[#1A1A1A] shadow-xl">
                   {TOOLS.map(({ id, label, description, icon: Icon }) => (
                     <button key={id} type="button" onClick={() => { setToolsOpen(false); onToolOpen(id); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-[#F7F5F0]">
                       <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-[#8D714F]" />
