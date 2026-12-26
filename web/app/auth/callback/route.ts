@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { INVITE_COOKIE, INVITE_COOKIE_PATH, invitePathFromCookie } from "@/lib/boards";
 import { createClient } from "@/lib/supabase/server";
 
 function safeNextPath(value: string | null) {
@@ -8,12 +9,17 @@ function safeNextPath(value: string | null) {
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const next = safeNextPath(url.searchParams.get("next"));
+  const invitePath = invitePathFromCookie(request.cookies.get(INVITE_COOKIE)?.value);
+  const next = safeNextPath(url.searchParams.get("next") ?? invitePath);
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(new URL(next, url.origin));
+    if (!error) {
+      const response = NextResponse.redirect(new URL(next, url.origin));
+      if (invitePath) response.cookies.set(INVITE_COOKIE, "", { path: INVITE_COOKIE_PATH, maxAge: 0 });
+      return response;
+    }
   }
 
   const errorUrl = new URL("/app", url.origin);

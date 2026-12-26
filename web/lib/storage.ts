@@ -77,14 +77,14 @@ export async function signedUrls(
   });
 }
 
-/** Delete an object from a private bucket. Silently ignores not-found. */
+/** Delete one or more objects from a private bucket. Silently ignores not-found. */
 export async function deleteFromStorage(
   bucket: StorageBucket,
-  path: string,
+  path: string | string[],
 ): Promise<void> {
   await withStorageRetry(async () => {
     const supabase = serviceClient();
-    const { error } = await supabase.storage.from(bucket).remove([path]);
+    const { error } = await supabase.storage.from(bucket).remove([path].flat());
     if (error) throw new Error(`Storage delete failed (${bucket}/${path}): ${error.message}`);
   });
 }
