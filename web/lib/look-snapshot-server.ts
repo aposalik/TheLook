@@ -33,8 +33,13 @@ export async function freezeOwnedManualLook(
   if (data.origin !== "manual" || data.render_path) throw new LookSnapshotError("Only Manual Outfits can be shared.", 409);
   if (!data.preview_path) throw new LookSnapshotError("Open this outfit in Studio and choose Update Look to create its preview first.", 409);
 
+  // preview_path is client-writable and only prefix-checked in the database. Storage URLs
+  // resolve "..", so anything but a file directly in the owner's folder could copy another user's object.
+  const previewPath = data.preview_path as string;
+  if (!new RegExp(`^${userId}/[\\w-]+\\.webp$`).test(previewPath)) throw new LookSnapshotError("This outfit's preview can't be shared. Choose Update Look in Studio to recreate it.", 409);
+
   const imagePath = `${userId}/${randomUUID()}.webp`;
-  await uploadToStorage("shared-previews", imagePath, await downloadFromStorage("look-previews", data.preview_path as string), "image/webp");
+  await uploadToStorage("shared-previews", imagePath, await downloadFromStorage("look-previews", previewPath), "image/webp");
   return {
     snapshot: buildLookSnapshot({
       stylist_title: data.stylist_title as string | null,

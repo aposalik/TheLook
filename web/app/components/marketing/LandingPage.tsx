@@ -292,7 +292,7 @@ const FAQS = [
   {
     question: "How are my photos and wardrobe items stored? Are they private?",
     answer:
-      "Every avatar photo, garment cutout, Studio document, and virtual try-on render lives in private Supabase Storage buckets protected by strict PostgreSQL Row-Level Security (RLS) tied to your user ID. Other users cannot view or list your files. Your full-body photo is sent server-side to the try-on renderer only when you explicitly click Show On Me, and raw IPs are never stored (only one-way HMAC-SHA256 hashes).",
+      "Every avatar photo, garment cutout, Studio document, and virtual try-on render lives in private Supabase Storage buckets protected by strict PostgreSQL Row-Level Security (RLS) tied to your user ID. Other users cannot view or list your files. The only exception is what you choose to share: a link or board shows a frozen copy of that outfit, never your wardrobe. Your full-body photo is sent server-side to the try-on renderer only when you explicitly click Show On Me, and raw IPs are never stored (only one-way HMAC-SHA256 hashes).",
   },
   {
     question: "What happens when I hit my daily virtual try-on limit?",
@@ -317,7 +317,7 @@ const FAQS = [
   {
     question: "When will the Pro plan launch?",
     answer:
-      "Pro Stylist ($12/mo planned, with 25 new virtual try-on renders per UTC day, priority queue, and shareable client/packing boards) is in final rollout prep. Use Free Verified at $0 today and click Request Early Access to be first in line.",
+      "Pro Stylist ($12/mo planned, with 25 new virtual try-on renders per UTC day and a priority queue) is in final rollout prep. You don't need it to share or plan: share links, boards, the outfit calendar, and replacement and wardrobe gap suggestions are already in Free Verified at $0. Choose Join Waitlist to hear when Pro launches.",
   },
 ];
 
@@ -1245,6 +1245,8 @@ export default function LandingPage() {
                       <PlanRow included text="Permanent private wardrobe & avatar storage" />
                       <PlanRow included text="Cross-device Outfit Studio sync & Lookbook" />
                       <PlanRow included text="Gemini Vision critic & durable taste learning" />
+                      <PlanRow included text="Read-only outfit share links & invite-only boards" />
+                      <PlanRow included text="Outfit calendar, replacement & wardrobe gap suggestions" />
                     </ul>
                   </div>
                   <Link
@@ -1273,8 +1275,6 @@ export default function LandingPage() {
                       <PlanRow included bold text="25 new AI virtual try-on renders / UTC day" />
                       <PlanRow included text="Everything in Free Verified" />
                       <PlanRow included text="Priority render queue & batch previews" />
-                      <PlanRow included text="Multi-day trip & calendar packing boards" />
-                      <PlanRow included text="Shareable read-only client look links" />
                     </ul>
                   </div>
                   {waitlistRequested ? (
