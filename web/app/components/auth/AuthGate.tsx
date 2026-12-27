@@ -5,10 +5,9 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
 import SignInScreen from "./SignInScreen";
 
-// Handled here so they never reach the workspace. The callback's auth_error text is not displayed:
-// anyone can put words in a URL.
+// Handled here so they never reach the workspace.
 const AUTH_PARAMS = ["auth", "auth_error"];
-const LINK_FAILED = "That sign-in link didn’t complete. If you were confirming your email, sign in below.";
+const SIGN_IN_FAILED = "Google sign-in didn’t finish. Please try again.";
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   return <Suspense fallback={<LoadingScreen />}><Gate>{children}</Gate></Suspense>;
@@ -55,5 +54,5 @@ function Gate({ children }: { children: ReactNode }) {
   if (loading) return <LoadingScreen />;
   if (user) return children;
 
-  return <SignInScreen initialMode={entry.mode} notice={entry.failed ? LINK_FAILED : undefined} />;
+  return <SignInScreen mode={entry.mode} notice={entry.failed ? SIGN_IN_FAILED : undefined} />;
 }
