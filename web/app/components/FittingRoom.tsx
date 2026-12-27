@@ -1,6 +1,7 @@
 "use client";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import AvatarStage from "./AvatarStage";
+import FittingRoomMobile from "./FittingRoomMobile";
 import WearingPanel from "./WearingPanel";
 import WardrobeCatalog from "./WardrobeCatalog";
 import AddItemModal, { type RowKey } from "./AddItemModal";
@@ -8,6 +9,8 @@ import ChatDrawer from "./chat/ChatDrawer";
 import BagDrawer from "./BagDrawer";
 import Lookbook, { type SavedLook } from "./Lookbook";
 import LookDetail, { type DetailLook } from "./LookDetail";
+import { useBackDismiss } from "../hooks/useBackDismiss";
+import { useIsPhone } from "../hooks/useIsPhone";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useAvatarFeed } from "../hooks/useAvatarFeed";
 import { peekWardrobeFeed, useWardrobeFeed } from "../hooks/useWardrobeFeed";
@@ -19,6 +22,7 @@ import { normalizeOutfitFeedback, type OutfitFeedbackEvent, type OutfitFeedbackS
 import type { LearningEventType } from "@/lib/studio/learning";
 
 import AvatarUploadModal from "./AvatarUploadModal";
+import type { AvatarControls } from "./AvatarSettingsModal";
 
 import {
   type Item,
@@ -27,6 +31,16 @@ import {
   type WeatherContext,
 } from "@/lib/recommend";
 import type { AvatarFeedItem } from "@/lib/avatar-feed";
+import {
+  createOutfitHistory,
+  mapOutfitHistory,
+  recordOutfit,
+  redoOutfit,
+  swapGarment,
+  toggleGarment,
+  undoOutfit,
+  type OutfitHistory,
+} from "@/lib/outfit-history";
 import type { SavedLookFeedItem } from "@/lib/saved-looks-feed";
 const PREFS_KEY = "thelook_style_preferences";
 const RECOMMENDED_KEY = "thelook_recommended_looks_v2";
@@ -51,6 +65,13 @@ type FittingRoomProps = {
   onExportAvailabilityChange?: (available: boolean, busy: boolean) => void;
   onShareLook?: (look: SavedLook) => void;
 };
+
+/** A finished try-on, with the pieces it was made from: the outfit can change while it renders. */
+export type Render = { image: string; path: string | null; mock: boolean; items: Item[] };
+
+function renderKey(avatarId: string | null, items: Item[]): string {
+  return [avatarId, ...items.map((item) => item.id).sort()].join("|");
+}
 
 function userKey(base: string, userId: string) {
   return `${base}:${userId}`;
@@ -123,7 +144,11 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 }, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const prevUserIdRef = useRef<string | null>(null);
-  const [equipped, setEquipped] = useState<Item[]>([]);
+  const [outfit, setOutfit] = useState<OutfitHistory>(() => createOutfitHistory());
+  const equipped = outfit.present;
+  const setEquipped = useCallback((next: Item[] | ((prev: Item[]) => Item[])) => {
+    setOutfit((current) => recordOutfit(current, typeof next === "function" ? next(current.present) : next));
+  }, []);
   const [activeItem, setActiveItem] = useState<Item | null>(null);
   const [currentLook, setCurrentLook] = useState<Look | null>(null);
   const [recommendedLooks, setRecommendedLooks] = useState<Look[]>([]);
@@ -134,9 +159,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
   const [activeAvatarId, setActiveAvatarId] = useState<string | null>(null);
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
-  const [tryOnResult, setTryOnResult] = useState<string | null>(null);
-  const [tryOnRenderPath, setTryOnRenderPath] = useState<string | null>(null);
-  const [mockPreview, setMockPreview] = useState<{ photo: string; garment: string; title: string } | null>(null);
+  const [render, setRender] = useState<Render | null>(null);
+  const rendersRef = useRef(new Map<string, Render>());
   const [isTryOnLoading, setIsTryOnLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [tryOnError, setTryOnError] = useState<string | null>(null);
@@ -172,6 +196,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   const [stylistWarning, setStylistWarning] = useState<string | null>(null);
   const [addModal, setAddModal] = useState<RowKey | null>(null);
   const [avatarUploadOpen, setAvatarUploadOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const isPhone = useIsPhone();
   const [accountOpen, setAccountOpen] = useState(false);
 
   function showToast(msg: string) {
@@ -236,10 +262,9 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
     if (isActualUserSwitch) {
       // Reset transient UI state on identity change
-      setTryOnResult(null);
-      setTryOnRenderPath(null);
-      setMockPreview(null);
-      setEquipped([]);
+      setRender(null);
+      rendersRef.current.clear();
+      setOutfit(createOutfitHistory());
       setActiveItem(null);
       setCurrentLook(null);
       setRecommendedLooks([]);
@@ -265,7 +290,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         const savedEquipped = JSON.parse(localStorage.getItem(userKey(EQUIPPED_KEY, user.id)) ?? "[]") as Item[];
         if (savedEquipped.length > 0) {
           const hydrated = savedEquipped.map((i) => hydrateItemImage(i, byId));
-          setEquipped(hydrated);
+          setOutfit(createOutfitHistory(hydrated));
           setActiveItem(hydrated[0] ?? null);
         }
       } catch {
@@ -362,7 +387,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
   function removeUserItem(id: string) {
     wardrobeFeed.mutate((prev) => prev.filter((i) => i.id !== id));
-    setEquipped((prev) => prev.filter((i) => i.id !== id));
+    setOutfit((current) => mapOutfitHistory(current, (worn) => worn.filter((i) => i.id !== id)));
     if (activeItem?.id === id) setActiveItem(null);
     // Delete from DB + Storage in background
     fetch(`/api/wardrobe/${id}`, { method: "DELETE" }).catch(() => {});
@@ -398,9 +423,11 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       }),
     );
 
-    setEquipped((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, slot: primary, slots: nextSlots, category, layer } : it)),
-    );
+    setOutfit((current) => mapOutfitHistory(current, (worn) => (
+      worn.map((it) => (it.id === id ? { ...it, slot: primary, slots: nextSlots, category, layer } : it))
+    )));
+    // A new role can change how the pieces layer, so earlier renders no longer match.
+    rendersRef.current.clear();
 
     showToast(`Updated roles: ${nextSlots.join(" · ")}`);
     fetch(`/api/wardrobe/${id}`, {
@@ -418,9 +445,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     if (user) {
       safeSetStorage(userKey(ACTIVE_AV_KEY, user.id), av.id);
     }
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     showToast(isCutout ? "Cutout avatar saved" : "Photo avatar saved");
 
     if (!isGuest) {
@@ -447,9 +472,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     if (!av) return;
     setActiveAvatarId(id);
     setCustomPhoto(av.url);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     if (user) {
       safeSetStorage(userKey(ACTIVE_AV_KEY, user.id), id);
     }
@@ -463,9 +486,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       const first = next[0] ?? null;
       setActiveAvatarId(first?.id ?? null);
       setCustomPhoto(first?.url ?? null);
-      setTryOnResult(null);
-      setTryOnRenderPath(null);
-      setMockPreview(null);
+      setRender(null);
       if (user) {
         safeSetStorage(userKey(ACTIVE_AV_KEY, user.id), first?.id ?? "");
       }
@@ -488,42 +509,44 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   function toggleEquip(item: Item) {
     sounds.selectWardrobeItem();
     setActiveItem(item);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     setEquipped((prev) => {
-      const exists = prev.some((i) => i.id === item.id);
-      if (exists) {
-        const next = prev.filter((i) => i.id !== item.id);
-        if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(next.map(stripItemImages)));
-        return next;
-      }
-      // Allow a real layered outfit: one base (innerwear), one mid (top) and one outer (outerwear).
-      // Bottoms, shoes and dresses remain mutually exclusive; accessories can stack.
-      const isUpper = (value: Item) =>
-        value.category === "upper" ||
-        value.slot === "innerwear" ||
-        value.slot === "top" ||
-        value.slot === "outerwear" ||
-        value.slots?.some((s) => s === "innerwear" || s === "top" || s === "outerwear");
-
-      const upperRoleFor = (value: Item): "base" | "mid" | "outer" => {
-        if (value.slot === "innerwear") return "base";
-        if (value.slot === "outerwear" || value.layer === "outer") return "outer";
-        if (value.layer === "mid") return "mid";
-        return "base";
-      };
-
-      const key = (value: Item) => {
-        const category = value.category ?? value.slot;
-        if (isUpper(value)) return `upper:${upperRoleFor(value)}`;
-        if (category === "accessory") return `accessory:${value.id}`;
-        return category;
-      };
-      const next = [...prev.filter((existing) => key(existing) !== key(item)), item];
+      const next = toggleGarment(prev, item);
       if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(next.map(stripItemImages)));
       return next;
     });
+  }
+
+  /** Phone edits. A render already paid for comes back with its outfit, so a stray swipe loses nothing. */
+  function showOutfit(next: OutfitHistory, active?: Item) {
+    if (next === outfit) return;
+    const items = next.present;
+    setOutfit(next);
+    setActiveItem((current) => active ?? items.find((item) => item.id === current?.id) ?? items[0] ?? null);
+    setRender(rendersRef.current.get(renderKey(activeAvatarId, items)) ?? null);
+    setTryOnError(null);
+    if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(items.map(stripItemImages)));
+  }
+
+  function togglePiece(item: Item) {
+    sounds.selectWardrobeItem();
+    const worn = equipped.some((entry) => entry.id === item.id);
+    showOutfit(recordOutfit(outfit, toggleGarment(equipped, item)), worn ? undefined : item);
+  }
+
+  function swapPiece(current: Item, item: Item) {
+    sounds.selectWardrobeItem();
+    showOutfit(recordOutfit(outfit, swapGarment(equipped, current.id, item)), item);
+  }
+
+  /** Render links are signed for an hour, so a picture kept from earlier can stop loading. */
+  function dropExpiredRender() {
+    if (!render) return;
+    for (const [key, entry] of rendersRef.current) {
+      if (entry.image === render.image) rendersRef.current.delete(key);
+    }
+    setRender(null);
+    setTryOnError("That preview has expired. Tap Show on me to render it again.");
   }
 
   function updatePreferences(next: StylePreferences) {
@@ -791,6 +814,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       setRecommendedLooks(recs);
       setCurrentLook(top);
       setEquipped(top.items);
+      setRender(null);
       setActiveItem(top.items[0] ?? null);
 
       const anchorSet = new Set(effectiveAnchorIds);
@@ -833,9 +857,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setCurrentLook(look);
     setEquipped(look.items);
     setActiveItem(look.items[0] ?? null);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     if (user) {
       safeSetStorage(userKey(CURRENT_LOOK_KEY, user.id), JSON.stringify(stripLookImages(look)));
       safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(look.items.map(stripItemImages)));
@@ -862,9 +884,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setRecommendedLooks([]);
     setStylistSource(null);
     setStylistWarning(null);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     if (user) {
       safeSetStorage(userKey(EQUIPPED_KEY, user.id), "[]");
       safeSetStorage(userKey(CURRENT_LOOK_KEY, user.id), "null");
@@ -881,9 +901,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setCurrentLook(null);
     setEquipped(items);
     setActiveItem(items[0] ?? null);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     if (user) {
       safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(items.map(stripItemImages)));
     }
@@ -894,9 +912,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     sounds.beginTryOn();
     setIsTryOnLoading(true);
     setTryOnError(null);
-    setMockPreview(null);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
+    setRender(null);
 
     try {
       // Strip the image blob from catalog items (route reads them from disk).
@@ -934,12 +950,14 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       }
 
       if (typeof data.resultUrl !== "string" || !data.resultUrl) throw new Error("Try-on pipeline returned no result image.");
-      setTryOnRenderPath(typeof data.renderPath === "string" ? data.renderPath : null);
-      if (data.mock) {
-        setMockPreview({ photo, garment: data.resultUrl, title: "your look" });
-      } else {
-        setTryOnResult(data.resultUrl);
-      }
+      const next: Render = {
+        image: data.resultUrl,
+        path: typeof data.renderPath === "string" ? data.renderPath : null,
+        mock: Boolean(data.mock),
+        items,
+      };
+      rendersRef.current.set(renderKey(activeAvatarId, items), next);
+      setRender(next);
       sounds.finishTryOn(true);
       showToast(data.layerWarning ?? (data.mock ? "Mock preview ready" : "Try-on render complete!"));
     } catch (e) {
@@ -980,25 +998,24 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   }
 
   // ---- lookbook: save/review outfits, persisted ----
-  const lookItems = () => (equipped.length ? equipped : currentLook?.items ?? []);
-
   /** The rendered outfit on the stage as a Look, or null when nothing has been rendered. */
   function renderedLook(): SavedLookFeedItem | null {
-    const image = tryOnResult ?? mockPreview?.garment;
-    const items = lookItems();
-    if (!image || !items.length) return null;
+    if (!render) return null;
+    const { image, items, path } = render;
+    // The stylist's title and roles only describe the outfit it suggested, not a later mix.
+    const styled = currentLook && renderKey(null, currentLook.items) === renderKey(null, items) ? currentLook : null;
     return {
       id: crypto.randomUUID(),
       image,
-      renderPath: tryOnRenderPath,
+      renderPath: path,
       previewPath: null,
       outfitDocumentId: null,
       origin: "generated",
-      formula: currentLook?.formula ?? "custom",
-      stylistTitle: currentLook?.stylistTitle ?? null,
-      cohesion: currentLook?.cohesion ?? null,
+      formula: styled?.formula ?? "custom",
+      stylistTitle: styled?.stylistTitle ?? null,
+      cohesion: styled?.cohesion ?? null,
       items,
-      roles: currentLook?.items.length === items.length ? currentLook.roles : items.map((item) => item.slot),
+      roles: items.map((item) => styled?.roles[styled.items.findIndex((entry) => entry.id === item.id)] ?? item.slot),
       hardValid: true,
       createdAt: Date.now(),
     };
@@ -1023,10 +1040,10 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
           body: JSON.stringify({
             id: look.id,
             renderPath: look.renderPath,
-            formula: currentLook?.formula ?? "custom",
-            stylistTitle: currentLook?.stylistTitle,
-            cohesion: currentLook?.cohesion,
-            reason: currentLook?.aiReason,
+            formula: look.formula,
+            stylistTitle: look.stylistTitle ?? undefined,
+            cohesion: look.cohesion ?? undefined,
+            reason: look.stylistTitle ? currentLook?.aiReason : undefined,
             items: look.items.map(stripItemImages),
             roles: look.roles,
           }),
@@ -1070,9 +1087,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setEquipped(look.items);
     setActiveItem(look.items[0] ?? null);
     setCurrentLook(null);
-    setTryOnResult(null);
-    setTryOnRenderPath(null);
-    setMockPreview(null);
+    setRender(null);
     setLookbookOpen(false);
     if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(look.items.map(stripItemImages)));
     recordLearningSignal(
@@ -1084,11 +1099,10 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     showToast("Look equipped — recommendations will learn from it");
   }
   async function exportCurrentWebP() {
-    const image = tryOnResult ?? mockPreview?.garment;
-    if (!image) return;
+    if (!render) return;
     setIsExporting(true);
     try {
-      const blob = await imageToWebPBlob(image);
+      const blob = await imageToWebPBlob(render.image);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1106,13 +1120,11 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   useImperativeHandle(ref, () => ({ exportWebP: exportCurrentWebP, wearSavedLook }));
 
   useEffect(() => {
-    onExportAvailabilityChange?.(Boolean(tryOnResult ?? mockPreview?.garment), isExporting);
-  }, [isExporting, mockPreview?.garment, onExportAvailabilityChange, tryOnResult]);
+    onExportAvailabilityChange?.(Boolean(render), isExporting);
+  }, [isExporting, onExportAvailabilityChange, render]);
 
   function openCurrentLook() {
-    const image = tryOnResult ?? mockPreview?.garment;
-    if (!image) return;
-    setDetailLook({ image, items: lookItems(), label: "Your Look" });
+    if (render) setDetailLook({ image: render.image, items: render.items, label: "Your Look" });
   }
   function cycleAvatar(dir: 1 | -1) {
     if (avatars.length < 2) return;
@@ -1120,25 +1132,86 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     selectAvatar(avatars[(i + dir + avatars.length) % avatars.length]!.id);
   }
 
+  useBackDismiss(isPhone && addModal !== null, () => setAddModal(null));
+  useBackDismiss(isPhone && avatarUploadOpen, () => setAvatarUploadOpen(false));
+  useBackDismiss(isPhone && chatOpen, () => setChatOpen(false));
+  useBackDismiss(isPhone && pendingGenerateAnchors !== null, () => setPendingGenerateAnchors(null));
+  useBackDismiss(isPhone && bagOpen, () => setBagOpen(false));
+  useBackDismiss(isPhone && detailLook !== null, () => setDetailLook(null));
+  useBackDismiss(isPhone && accountOpen, () => setAccountOpen(false));
+
+  const avatarControls: AvatarControls = {
+    avatars,
+    activeAvatarId,
+    onSelectAvatar: selectAvatar,
+    onRemoveAvatar: removeAvatar,
+    hasMoreAvatars: !isGuest && avatarFeed.hasMore,
+    isLoadingMoreAvatars: avatarFeed.loadingMore,
+    onLoadMoreAvatars: () => { void avatarFeed.loadMore(); },
+    onOpenUploadModal: () => setAvatarUploadOpen(true),
+  };
+
   return (
-    <div className="min-h-screen bg-[#F7F5F0] text-[#1A1A1A] antialiased">
-      <main className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
+    <div className="min-h-screen bg-[#F7F5F0] text-[#1A1A1A] antialiased max-md:h-full max-md:min-h-0">
+      {isPhone ? (
+        <FittingRoomMobile
+          photo={customPhoto}
+          photoLoading={!avatarFeed.hydrated || (avatarFeed.loading && !avatars.length)}
+          avatarControls={avatarControls}
+          render={render}
+          onRenderExpired={dropExpiredRender}
+          onOpenLook={openCurrentLook}
+          isTryOnLoading={isTryOnLoading}
+          tryOnError={tryOnError}
+          onTryOn={runTryOn}
+          onSaveLook={saveLook}
+          onShareLook={onShareLook && shareLook}
+          equipped={equipped}
+          activeItem={activeItem}
+          onActivate={setActiveItem}
+          onTogglePiece={togglePiece}
+          onSwapPiece={swapPiece}
+          onUndo={outfit.past.length ? () => showOutfit(undoOutfit(outfit)) : undefined}
+          onRedo={outfit.future.length ? () => showOutfit(redoOutfit(outfit)) : undefined}
+          onClearAll={clearAllEquipped}
+          onAddToBag={addToBag}
+          lockedItemIds={lockedItemIds}
+          onToggleLock={toggleItemLock}
+          catalog={catalog}
+          wardrobeFeed={wardrobeFeed}
+          onAddPiece={setAddModal}
+          onRemoveUserItem={removeUserItem}
+          onUpdateUserItemSlots={updateUserItemSlots}
+          preferences={preferences}
+          onPreferencesChange={updatePreferences}
+          currentLook={currentLook}
+          recommendedLooks={recommendedLooks}
+          isGenerating={isGenerating}
+          generateError={generateError}
+          onGenerate={generateOutfit}
+          stylistSource={stylistSource}
+          stylistWarning={stylistWarning}
+          onSelectLook={chooseRecommendedLook}
+          onEditInStudio={onEditInStudio}
+          onClearSuggestions={clearSuggestions}
+          feedbackSignal={feedbackForLook(currentLook)}
+          onFeedback={submitLookFeedback}
+          onSwapRole={swapLookRole}
+          onAskStylist={() => setChatOpen(true)}
+          onNotice={showToast}
+        />
+      ) : (
+      // max-md:hidden covers the first paint on a phone, before the client knows its width.
+      <main className="mx-auto max-w-[1440px] px-6 py-6 space-y-6 max-md:hidden">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
           <AvatarStage
             activeItem={activeItem}
             customPhoto={customPhoto}
-            tryOnResult={tryOnResult}
-            mockPreview={mockPreview}
+            result={render?.image ?? null}
+            isMock={render?.mock ?? false}
             isLoading={isTryOnLoading}
             error={tryOnError}
-            avatars={avatars}
-            activeAvatarId={activeAvatarId}
-            onSelectAvatar={selectAvatar}
-            onRemoveAvatar={removeAvatar}
-            hasMoreAvatars={!isGuest && avatarFeed.hasMore}
-            isLoadingMoreAvatars={avatarFeed.loadingMore}
-            onLoadMoreAvatars={() => { void avatarFeed.loadMore(); }}
-            onOpenUploadModal={() => setAvatarUploadOpen(true)}
+            {...avatarControls}
             onTryOn={runTryOn}
             onPrevAvatar={() => cycleAvatar(-1)}
             onNextAvatar={() => cycleAvatar(1)}
@@ -1184,6 +1257,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
           onLoadMore={wardrobeFeed.loadMore}
         />
       </main>
+      )}
       <AddItemModal
         open={addModal !== null}
         category={addModal ?? "tops"}
@@ -1196,17 +1270,19 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         onSaveAvatar={handleSaveAvatarFromModal}
       />
       <ChatDrawer
+        open={chatOpen}
+        onOpenChange={setChatOpen}
         userItems={userItems}
         catalogItems={catalog}
         userWeather={preferences.weather ?? null}
         onEquip={onChatEquip}
       />
       {pendingGenerateAnchors && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border border-[#E8E3DB] bg-white p-6 shadow-2xl space-y-4">
+        <div role="dialog" aria-modal="true" aria-label="Location and weather" className="touch-targets fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-[#E8E3DB] bg-white p-6 shadow-2xl space-y-4 max-md:max-h-full max-md:overflow-y-auto max-md:p-5">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EDE5D8] text-lg">📍</span>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDE5D8] text-lg">📍</span>
                 <div>
                   <h3 className="text-base font-semibold text-[#1A1A1A]">Use Location &amp; Live Weather?</h3>
                   <p className="text-xs text-[#8A8480]">
@@ -1217,7 +1293,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
               <button
                 type="button"
                 onClick={() => setPendingGenerateAnchors(null)}
-                className="rounded-full p-1 text-[#8A8480] hover:bg-[#F7F5F0] hover:text-[#1A1A1A]"
+                aria-label="Close"
+                className="rounded-full p-1 text-[#8A8480] hover:bg-[#F7F5F0] hover:text-[#1A1A1A] max-md:shrink-0"
               >
                 ✕
               </button>
@@ -1238,7 +1315,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
                     setPendingGenerateAnchors(null);
                     void executeGenerateOutfit(anchors, preferences.weather);
                   }}
-                  className="rounded-xl bg-[#1A1A1A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#333]"
+                  className="rounded-xl bg-[#1A1A1A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#333] max-md:shrink-0"
                 >
                   Use this
                 </button>
@@ -1282,7 +1359,9 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
                   }
                 }}
                 placeholder="Or type a city (e.g. Istanbul, London)…"
-                className="flex-1 rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] px-3 py-2 text-xs text-[#1A1A1A] placeholder-[#8A8480] outline-none focus:border-[#C4A882]"
+                aria-label="City"
+                enterKeyHint="go"
+                className="min-w-0 flex-1 rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] px-3 py-2 text-xs text-[#1A1A1A] placeholder-[#8A8480] outline-none focus:border-[#C4A882]"
               />
               <button
                 type="button"
@@ -1295,7 +1374,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
             </div>
 
             <div className="flex items-center justify-between border-t border-[#E8E3DB] pt-3">
-              <label className="flex items-center gap-2 text-[11px] text-[#8A8480] cursor-pointer">
+              <label className="flex items-center gap-2 text-[11px] text-[#8A8480] cursor-pointer max-md:min-h-11 max-md:text-xs">
                 <input
                   type="checkbox"
                   checked={locationPromptEnabled}
@@ -1312,7 +1391,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
                   void executeGenerateOutfit(anchors, null);
                 }}
                 disabled={weatherLoading}
-                className="text-xs font-semibold text-[#8A8480] hover:text-[#1A1A1A]"
+                className="text-xs font-semibold text-[#8A8480] hover:text-[#1A1A1A] max-md:min-h-11 max-md:shrink-0 max-md:pl-3"
               >
                 Skip weather →
               </button>
@@ -1340,12 +1419,15 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         onLoadMore={savedLooksFeed.loadMore}
       />
       {detailLook && <LookDetail look={detailLook} onClose={() => setDetailLook(null)} />}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-[#1A1A1A] px-4 py-3 text-sm text-white shadow-xl">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#C4A882]" />
-          {toast}
-        </div>
-      )}
+      {/* The live region outlives each message; one inserted together with its text is often not announced. */}
+      <div role="status" className="pointer-events-none fixed bottom-6 right-6 z-50 max-md:inset-x-4 max-md:bottom-auto max-md:top-[calc(4rem+env(safe-area-inset-top))] max-md:flex max-md:justify-center">
+        {toast && (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-[#1A1A1A] px-4 py-3 text-sm text-white shadow-xl">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C4A882]" />
+            {toast}
+          </div>
+        )}
+      </div>
     </div>
   );
 });

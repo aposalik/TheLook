@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { inferSmartUpperSlots, type Item } from "@/lib/recommend";
+import { useDemoHidden } from "@/app/hooks/useDemoHidden";
+import type { Item } from "@/lib/recommend";
+import { effectiveSlots, primaryCategory, primaryCategoryLabel, type WardrobeGroup as RowKey } from "@/lib/wardrobe-groups";
 
 import type { RowKey as AddModeKey } from "./AddItemModal";
+import Switch from "./Switch";
 
-type RowKey = "tops" | "outerwear" | "bottoms" | "dresses" | "shoes" | "accessories";
 type Row = { key: RowKey; label: string; hint: string; display: "rack" | "shelf"; items: Item[] };
-
-const DEMO_HIDDEN_KEY = "thelook_demo_hidden";
 
 const EDITABLE_SLOTS = [
   { id: "innerwear", label: "Base layer" },
@@ -32,41 +32,6 @@ type Props = {
   loadingMore?: boolean;
   onLoadMore?: () => Promise<void>;
 };
-
-function effectiveSlots(item: Item): string[] {
-  if (item.slots && item.slots.length > 0) {
-    if (item.slots.length === 1 && item.slots[0] === "top" && item.category === "upper") {
-      return inferSmartUpperSlots(item);
-    }
-    return item.slots;
-  }
-  if (item.category === "upper" || item.slot === "top" || item.slot === "outerwear" || item.slot === "innerwear") {
-    return inferSmartUpperSlots(item);
-  }
-  return [item.slot];
-}
-
-function primaryCategory(item: Item): RowKey {
-  const slots = effectiveSlots(item);
-  if (item.category === "dress" || slots.includes("dress")) return "dresses";
-  if (item.category === "bottom" || slots.includes("bottom")) return "bottoms";
-  if (item.category === "shoe" || slots.includes("shoe")) return "shoes";
-  if (item.category === "accessory" || slots.includes("accessory")) return "accessories";
-  if (item.layer === "outer" || item.layer === "mid" || slots.includes("outerwear")) return "outerwear";
-  return "tops";
-}
-
-function primaryCategoryLabel(item: Item): string {
-  const labels: Record<RowKey, string> = {
-    tops: "Tops",
-    outerwear: "Outerwear",
-    bottoms: "Bottoms",
-    dresses: "Dresses",
-    shoes: "Shoes",
-    accessories: "Accessories",
-  };
-  return labels[primaryCategory(item)];
-}
 
 function styleRoleLabel(item: Item): string {
   if (item.layer === "base" || effectiveSlots(item).includes("innerwear")) return "Base layer";
@@ -95,19 +60,7 @@ export default function WardrobeCatalog({
 }: Props) {
   void _activeId;
   const [manageOpen, setManageOpen] = useState(false);
-  const [demoHidden, setDemoHidden] = useState(false);
-
-  useEffect(() => {
-    // localStorage is an external store; hydrate once after mount to avoid an SSR mismatch.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDemoHidden(localStorage.getItem(DEMO_HIDDEN_KEY) === "1");
-  }, []);
-
-  function toggleDemo() {
-    const next = !demoHidden;
-    setDemoHidden(next);
-    localStorage.setItem(DEMO_HIDDEN_KEY, next ? "1" : "0");
-  }
+  const [demoHidden, toggleDemo] = useDemoHidden();
 
   const merged = useMemo(() => [...(demoHidden ? [] : catalog), ...userItems], [catalog, demoHidden, userItems]);
   const rows: Row[] = useMemo(() => {
@@ -190,7 +143,7 @@ export default function WardrobeCatalog({
 
 // ── Manage drawer ──────────────────────────────────────────────────────────────
 
-function ManageDrawer({
+export function ManageDrawer({
   userItems,
   demoHidden,
   demoCount,
@@ -246,22 +199,23 @@ function ManageDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+      className="touch-targets fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="manage-wardrobe-title"
     >
       <div
-        className="relative w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl max-h-[88vh] flex flex-col"
+        className="relative w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl max-h-[88vh] flex flex-col max-md:max-h-full max-md:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#E8E3DB]">
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E8E3DB]">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-[#1A1A1A]">Manage Wardrobe</h2>
-              <span className="rounded-full bg-[#F7F5F0] border border-[#E8E3DB] px-2.5 py-0.5 text-xs font-medium text-[#8A8480]">
-                {userItems.length} custom {userItems.length === 1 ? "item" : "items"}
+              <h2 id="manage-wardrobe-title" className="whitespace-nowrap text-lg max-md:text-base font-semibold text-[#1A1A1A]">Manage Wardrobe</h2>
+              <span className="whitespace-nowrap rounded-full bg-[#F7F5F0] border border-[#E8E3DB] px-2.5 py-0.5 text-xs font-medium text-[#8A8480]">
+                {userItems.length}<span className="max-md:sr-only"> custom {userItems.length === 1 ? "item" : "items"}</span>
               </span>
             </div>
             <p className="text-xs text-[#8A8480] mt-0.5">Organize your uploaded clothing pieces and catalog settings</p>
@@ -269,17 +223,19 @@ function ManageDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 w-8 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] hover:border-[#1A1A1A] transition flex items-center justify-center text-sm"
+            className="h-8 w-8 shrink-0 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] hover:border-[#1A1A1A] transition flex items-center justify-center text-sm"
             aria-label="Close"
           >
             ✕
           </button>
         </div>
 
+        {/* On phones the settings scroll away with the pieces, so the list gets the height. */}
+        <div className="md:contents max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:overscroll-contain">
         {/* Demo clothes switch card */}
-        <div className="my-4 flex items-center justify-between rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]/60 p-3.5">
+        <div className="my-4 flex items-center justify-between gap-3 rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]/60 p-3.5">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-white border border-[#E8E3DB] flex items-center justify-center text-base">
+            <div className="h-9 w-9 shrink-0 rounded-xl bg-white border border-[#E8E3DB] flex items-center justify-center text-base">
               ✨
             </div>
             <div>
@@ -291,21 +247,7 @@ function ManageDrawer({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onToggleDemo}
-            className={`relative h-6 w-11 rounded-full transition-colors duration-200 focus-visible:outline-none ${
-              demoHidden ? "bg-[#E8E3DB]" : "bg-[#1A1A1A]"
-            }`}
-            aria-pressed={!demoHidden}
-            aria-label={demoHidden ? "Show demo clothes" : "Hide demo clothes"}
-          >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                demoHidden ? "translate-x-0.5" : "translate-x-[22px]"
-              }`}
-            />
-          </button>
+          <Switch checked={!demoHidden} label="Show demo clothes" onChange={onToggleDemo} />
         </div>
 
         {/* Search and Filters Bar */}
@@ -315,6 +257,7 @@ function ManageDrawer({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search your clothes"
               placeholder="Search your clothes by title or style…"
               className="w-full rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] px-3.5 py-2 text-xs text-[#1A1A1A] placeholder-[#8A8480] focus:border-[#1A1A1A] focus:bg-white focus:outline-none transition"
             />
@@ -322,7 +265,8 @@ function ManageDrawer({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[#8A8480] hover:text-[#1A1A1A]"
+                aria-label="Clear search"
+                className="absolute right-2.5 max-md:right-0 top-1/2 -translate-y-1/2 text-xs text-[#8A8480] hover:text-[#1A1A1A]"
               >
                 ✕
               </button>
@@ -331,7 +275,7 @@ function ManageDrawer({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Category tabs */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 max-md:-mx-1 max-md:px-1 max-md:[scrollbar-width:none]">
               {(
                 [
                   { id: "all", label: "All Items" },
@@ -347,7 +291,8 @@ function ManageDrawer({
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedCat(tab.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  aria-pressed={selectedCat === tab.id}
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
                     selectedCat === tab.id
                       ? "bg-[#1A1A1A] text-white"
                       : "bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"
@@ -371,7 +316,8 @@ function ManageDrawer({
                   key={g.id}
                   type="button"
                   onClick={() => setSelectedGender(g.id)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  aria-pressed={selectedGender === g.id}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition max-md:px-3.5 max-md:text-xs ${
                     selectedGender === g.id
                       ? "bg-white text-[#1A1A1A] shadow-xs"
                       : "text-[#8A8480] hover:text-[#1A1A1A]"
@@ -385,7 +331,7 @@ function ManageDrawer({
         </div>
 
         {/* Content list / grid */}
-        <div className="flex-1 overflow-y-auto py-2">
+        <div className="flex-1 overflow-y-auto py-2 max-md:overflow-visible">
           {userItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
               <div className="h-14 w-14 rounded-2xl bg-[#F7F5F0] border border-[#E8E3DB] flex items-center justify-center text-2xl">
@@ -452,7 +398,7 @@ function ManageDrawer({
                   >
                     <div>
                       {/* Item Image */}
-                      <div className="relative aspect-square w-full rounded-xl bg-[#F7F5F0] overflow-hidden flex items-center justify-center p-2 mb-2.5">
+                      <div className="relative aspect-square max-md:aspect-[5/3] w-full rounded-xl bg-[#F7F5F0] overflow-hidden flex items-center justify-center p-2 mb-2.5">
                         {item.image ? (
                           <img
                             src={item.image}
@@ -499,7 +445,8 @@ function ManageDrawer({
                                 type="button"
                                 onClick={() => toggleItemSlot(opt.id)}
                                 title="Click to toggle category role (up to 3)"
-                                className={`rounded-full px-2 py-0.5 text-[9px] font-semibold transition ${
+                                aria-pressed={selected}
+                                className={`rounded-full px-2 py-0.5 text-[9px] max-md:px-3 max-md:text-xs font-semibold transition ${
                                   selected
                                     ? "bg-[#1A1A1A] text-white"
                                     : "bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"
@@ -535,9 +482,10 @@ function ManageDrawer({
             </div>
           )}
         </div>
+        </div>
 
         {/* Footer */}
-        <div className="pt-3 border-t border-[#E8E3DB] flex items-center justify-between">
+        <div className="pt-3 border-t border-[#E8E3DB] flex items-center justify-between max-md:gap-2">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -547,7 +495,7 @@ function ManageDrawer({
               }}
               className="flex items-center gap-1.5 rounded-full border border-[#E8E3DB] px-3.5 py-1.5 text-xs font-semibold text-[#1A1A1A] hover:bg-[#F7F5F0] transition"
             >
-              + Add New Piece
+              <span>+ Add <span className="max-md:hidden">New </span>Piece</span>
             </button>
             <button
               type="button"
@@ -557,7 +505,7 @@ function ManageDrawer({
               }}
               className="flex items-center gap-1.5 rounded-full border border-[#C4A882] bg-[#FBF8F1] px-3.5 py-1.5 text-xs font-semibold text-[#735F43] hover:bg-[#F3EADA] transition"
             >
-              ++ Add in Bulk
+              <span>++ <span className="max-md:hidden">Add in </span>Bulk</span>
             </button>
           </div>
           <button

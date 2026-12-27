@@ -5,10 +5,10 @@ export default function BagDrawer({ open, items, onClose, onRemove, onClear }: P
   return (
     <>
       <div onClick={onClose} className={`fixed inset-0 z-[75] bg-black/30 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`} />
-      <aside className={`fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-x-0" : "translate-x-full"}`}>
+      <aside role="dialog" aria-modal="true" aria-label="Shopping bag" inert={!open} className={`touch-targets fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-x-0" : "translate-x-full"}`}>
         <div className="flex items-center justify-between border-b border-[#E8E3DB] px-6 py-5">
           <div><h2 className="text-lg font-semibold text-[#1A1A1A]">Shopping Bag</h2><p className="text-xs text-[#8A8480] mt-0.5">{items.length} item{items.length !== 1 ? "s" : ""}</p></div>
-          <button onClick={onClose} className="rounded-xl border border-[#E8E3DB] p-2 text-[#8A8480] hover:bg-[#F7F5F0] transition">
+          <button type="button" onClick={onClose} aria-label="Close bag" className="grid place-items-center rounded-xl border border-[#E8E3DB] p-2 text-[#8A8480] hover:bg-[#F7F5F0] transition">
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -31,7 +31,7 @@ export default function BagDrawer({ open, items, onClose, onRemove, onClear }: P
                 )}
               </div>
               <div className="flex-1 min-w-0"><p className="text-sm font-semibold text-[#1A1A1A] truncate">{item.title}</p><p className="text-xs text-[#8A8480] mt-0.5 capitalize">{item.slot} · {item.palette}</p></div>
-              <button onClick={() => onRemove(item.id)} className="shrink-0 rounded-lg p-1.5 text-[#8A8480] hover:bg-[#E8E3DB] transition">
+              <button type="button" onClick={() => onRemove(item.id)} aria-label={`Remove ${item.title} from the bag`} className="grid shrink-0 place-items-center rounded-lg p-1.5 text-[#8A8480] hover:bg-[#E8E3DB] transition">
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>

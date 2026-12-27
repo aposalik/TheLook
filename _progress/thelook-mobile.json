@@ -1,0 +1,20 @@
+{
+  "task": "TheLook mobile redesign (<768px) for Fitting Room and Outfit Studio, branch feat/mobile-workspace",
+  "completedSteps": [
+    "research",
+    "design",
+    "studio phone screen",
+    "fitting room phone screen",
+    "shared dialogs: touch targets, focus, safe areas",
+    "browser checks at 320, 390, 667x375 and 767; desktop opened at 768 and 1440",
+    "proposal doc",
+    "type check, lint, unit tests, production build",
+    "rebased onto main after PR #63"
+  ],
+  "nextStep": "merge PR #66 (Google sign-in) and this branch (PR #65), then try both rooms on a physical phone, iOS Safari first",
+  "outputFiles": [
+    "MOBILE-UX.md",
+    "web/app/components/mobile/"
+  ],
+  "updatedAt": "2026-12-27T13:26:15+03:00"
+}

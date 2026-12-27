@@ -183,6 +183,16 @@ export function sendBackward(state: StudioEditorState, id: string): StudioEditor
   return moveOrder(state, id, -1);
 }
 
+/** Move a node straight to a stacking position, where 0 is the back. One undo step, however far it moves. */
+export function moveNodeToIndex(state: StudioEditorState, id: string, index: number): StudioEditorState {
+  const nodes = normalizeOrder(state.present.nodes);
+  const from = nodes.findIndex((node) => node.id === id);
+  const target = clamp(index, 0, nodes.length - 1);
+  if (from < 0 || from === target) return state;
+  nodes.splice(target, 0, nodes.splice(from, 1)[0]!);
+  return commit(state, { selectedNodeId: id, nodes: nodes.map((node, zIndex) => ({ ...node, zIndex })) });
+}
+
 export function toggleNodeLock(state: StudioEditorState, id: string): StudioEditorState {
   const nodes = state.present.nodes.map((node) => node.id === id ? { ...node, locked: !node.locked } : node);
   if (nodes.every((node, index) => node === state.present.nodes[index])) return state;

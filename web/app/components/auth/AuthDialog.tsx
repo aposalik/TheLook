@@ -31,7 +31,7 @@ export default function AuthDialog({ open, onClose }: { open: boolean; onClose: 
   }
 
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/45 px-4 py-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="touch-targets fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/45 px-4 py-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="relative w-full max-w-md overflow-hidden rounded-3xl border border-[#E8E3DB] bg-[#FFFDF9] shadow-2xl shadow-black/20">
         <button type="button" onClick={onClose} className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full border border-[#E8E3DB] bg-white text-lg text-[#5F5954] transition hover:text-black" aria-label="Close account dialog">×</button>
 

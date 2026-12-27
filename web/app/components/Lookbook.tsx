@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarPlus, Pencil, Share2, Shirt, Trash2, X, type LucideIcon } from "lucide-react";
 import type { Item } from "@/lib/recommend";
+import { useBackDismiss } from "../hooks/useBackDismiss";
+import { useIsPhone } from "../hooks/useIsPhone";
 
 export type SavedLook = {
   id: string;
@@ -32,6 +34,7 @@ export default function Lookbook({
   onShare?: (look: SavedLook) => void; onPlan?: (look: SavedLook) => void;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void | Promise<void>;
 }) {
+  const isPhone = useIsPhone();
   const [collection, setCollection] = useState<Collection>("fitting");
   const [pendingRemoval, setPendingRemoval] = useState<SavedLook | null>(null);
   const removeTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -46,6 +49,19 @@ export default function Lookbook({
     setPendingRemoval(null);
     window.requestAnimationFrame(() => removeTriggerRef.current?.focus());
   }, []);
+
+  useBackDismiss(isPhone && pendingRemoval !== null, closeRemovalDialog);
+
+  useEffect(() => {
+    if (open) panelRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || pendingRemoval) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open, pendingRemoval]);
 
   useEffect(() => {
     if (!pendingRemoval) return;
@@ -77,11 +93,11 @@ export default function Lookbook({
   return (
     <>
       {open && <button type="button" aria-label="Close Looks" className="fixed inset-0 z-[75] bg-black/40" onClick={onClose} />}
-      <aside ref={panelRef} tabIndex={-1} aria-hidden={!open} className={`fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white transition-transform ${open ? "translate-x-0 shadow-xl" : "translate-x-full"}`}>
-        <div className="border-b border-[#E8E3DB] px-6 pb-3 pt-4">
-          <div className="flex items-center justify-between">
+      <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Your collections" inert={!open} className={`touch-targets fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white pt-[env(safe-area-inset-top)] outline-none transition-transform ${open ? "translate-x-0 shadow-xl" : "translate-x-full"}`}>
+        <div className="border-b border-[#E8E3DB] px-6 pb-3 pt-4 max-md:px-4">
+          <div className="flex items-center justify-between gap-3">
             <div><h2 className="text-base font-semibold text-[#1A1A1A]">Your collections</h2><p className="mt-0.5 text-[11px] text-[#8A8480]">Fitting Room renders and Studio outfits stay separate.</p></div>
-            <button type="button" onClick={onClose} aria-label="Close collections" title="Close collections" className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"><X aria-hidden="true" className="h-4 w-4" /></button>
+            <button type="button" onClick={onClose} aria-label="Close collections" title="Close collections" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           <div className="mt-4 grid grid-cols-2 rounded-xl border border-[#E8E3DB] bg-[#F7F5F0] p-1" role="tablist" aria-label="Saved outfit collections">
             <button type="button" role="tab" aria-selected={collection === "fitting"} onClick={() => setCollection("fitting")} className={`rounded-lg px-3 py-2 text-[11px] font-bold transition ${collection === "fitting" ? "bg-white text-[#1A1A1A] shadow-sm" : "text-[#81786d]"}`}>Fitting Room Looks <span className="ml-1 text-[10px] text-[#9a9185]">{fittingLooks.length}</span></button>
@@ -89,7 +105,7 @@ export default function Lookbook({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {visibleLooks.length === 0 ? (
             <div className="p-6 text-sm text-[#8A8480]">
               {collection === "manual" ? "No manual outfits yet. Build one in Outfit Studio and choose Save to Looks." : "No Fitting Room Looks yet. Render an outfit, then save it here."}
@@ -103,7 +119,7 @@ export default function Lookbook({
                     <button type="button" onClick={() => onOpen(look)} className="block w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={{ aspectRatio: look.origin === "manual" ? "4 / 5" : "9 / 16" }}>
                       {look.image ? <img src={look.image} alt={look.origin === "manual" ? "manual outfit" : "saved fitting room look"} className={`h-full w-full ${look.origin === "manual" ? "object-contain" : "object-cover"}`} /> : (
                         <div className="flex h-full w-full flex-col items-center justify-between bg-[#F7F5F0] p-3.5 text-[#8A8480]">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#C4A882]">{look.origin === "manual" ? "Manual Outfit" : "Fitting Look"}</span>
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#C4A882] max-md:self-start max-md:pr-9">{look.origin === "manual" ? "Manual Outfit" : "Fitting Look"}</span>
                           <div className="my-auto grid w-full grid-cols-2 gap-1.5">{look.items.slice(0, 4).map((item) => <div key={item.id} className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-[#E8E3DB] bg-white p-1">{item.image ? <img src={item.image} alt="" className="h-full w-full object-contain" /> : <span className="text-xs">👕</span>}</div>)}</div>
                           <p className="w-full truncate text-center text-[10px] font-medium text-[#1A1A1A]">{look.stylistTitle ?? `${look.items.length} pieces`}</p>
                         </div>
@@ -119,9 +135,9 @@ export default function Lookbook({
                       title="Delete look"
                       className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-rose-700"
                     ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
-                    {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
+                    {onEdit && <button type="button" onClick={() => onEdit(look)} className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#1f6b55] px-3 py-1.5 text-[9px] max-md:text-xs font-bold text-white shadow-md"><Pencil aria-hidden="true" className="h-3 w-3" />Edit in Studio</button>}
                   </div>
-                  <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
+                  <button type="button" onClick={() => onWear(look)} className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D9C6A8] bg-[#FBF8F1] px-2 py-1.5 text-[9px] max-md:text-xs font-bold text-[#5F4C34] hover:border-[#B99B70]"><Shirt aria-hidden="true" className="h-3 w-3" />Wear this {look.origin === "manual" ? "outfit" : "look"}</button>
                   <div className="mt-1.5 flex gap-1.5">
                     {onPlan && <LookAction label="Plan" icon={CalendarPlus} onClick={() => onPlan(look)} />}
                     {onShare && <LookAction label="Share" icon={Share2} onClick={() => onShare(look)} />}
@@ -135,7 +151,7 @@ export default function Lookbook({
       </aside>
       {pendingRemoval && (
         <div
-          className="fixed inset-0 z-[90] grid place-items-center bg-black/55 p-4"
+          className="touch-targets fixed inset-0 z-[90] grid place-items-center bg-black/55 p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeRemovalDialog();
           }}
@@ -159,7 +175,7 @@ export default function Lookbook({
                   onRemove(lookId);
                   window.requestAnimationFrame(() => panelRef.current?.focus());
                 }}
-                className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
               ><Trash2 aria-hidden="true" className="h-4 w-4" />Delete</button>
             </div>
           </div>
@@ -171,7 +187,7 @@ export default function Lookbook({
 
 function LookAction({ label, icon: Icon, onClick }: { label: string; icon: LucideIcon; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#E8E3DB] bg-white px-1 py-1.5 text-[9px] font-bold text-[#5F4C34] hover:border-[#B99B70]">
+    <button type="button" onClick={onClick} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#E8E3DB] bg-white px-1 py-1.5 text-[9px] max-md:text-xs font-bold text-[#5F4C34] hover:border-[#B99B70]">
       <Icon aria-hidden="true" className="h-3 w-3" />{label}
     </button>
   );
