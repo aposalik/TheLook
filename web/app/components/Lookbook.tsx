@@ -93,7 +93,7 @@ export default function Lookbook({
   return (
     <>
       {open && <button type="button" aria-label="Close Looks" className="fixed inset-0 z-[75] bg-black/40" onClick={onClose} />}
-      <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Your collections" inert={!open} className={`touch-targets fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white pt-[env(safe-area-inset-top)] outline-none transition-transform ${open ? "translate-x-0 shadow-xl" : "translate-x-full"}`}>
+      <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Your collections" inert={!open} className={`touch-targets fixed right-0 top-0 z-[80] flex h-full w-full max-w-md flex-col bg-white pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] outline-none transition-transform ${open ? "translate-x-0 shadow-xl" : "translate-x-full"}`}>
         <div className="border-b border-[#E8E3DB] px-6 pb-3 pt-4 max-md:px-4">
           <div className="flex items-center justify-between gap-3">
             <div><h2 className="text-base font-semibold text-[#1A1A1A]">Your collections</h2><p className="mt-0.5 text-[11px] text-[#8A8480]">Fitting Room renders and Studio outfits stay separate.</p></div>

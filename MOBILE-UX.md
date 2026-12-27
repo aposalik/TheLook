@@ -125,7 +125,8 @@ Kaynaklar: [WCAG 2.5.7](https://www.w3.org/WAI/WCAG22/Understanding/dragging-mov
 - En küçük hedef 44×44px, sekmeler 52px yüksekliğinde. Çipler 34px görünür ama butonun kendisi 44px'tir.
 - Masaüstüyle ortak pencereler `.touch-targets` sınıfıyla yalnızca telefonda büyür (`globals.css`).
 - Form alanları telefonda 16px yazı kullanır; iOS Safari daha küçüğüne odaklanınca sayfayı yakınlaştırır.
-- `viewport-fit=cover` ile birlikte çentik ve alt çizgi için safe-area boşlukları eklendi.
+- `viewport-fit=cover` ile birlikte çentik ve alt çizgi için safe-area boşlukları eklendi. Çentikli telefonlar yatayda
+  768px'ten geniştir ve masaüstü düzenini alır; onlar için yan boşluğu `body` verir.
 - Kapalı sheet ve çekmeceler `inert`; klavye ve ekran okuyucu görünmeyen butonlara giremez.
 
 **Neden.** 44×44 WCAG'de AAA ölçütü (2.5.5). web.dev yaklaşık 48px ve aralarında 8px öneriyor. Yer dar olduğu
@@ -180,6 +181,7 @@ Kaynak: [NN/g: Progress Indicators](https://www.nngroup.com/articles/progress-in
   `lib/wardrobe-groups` (`npm run test:recommend`).
 - Chrome'da dokunma emülasyonu: 320×568, 390×844, 667×375 ve 767×1024. Masaüstü düzeni 768×1024 ve 1440×900'de
   ayrıca açıldı.
+- Çentik, Chrome'un safe-area benzetimiyle 390×844 ve 844×390'da denendi.
 - Yerel denemelerde try-on sahte sonuçla (`MOCK=1`) çalıştı.
 
 ## Bilinen sınırlar

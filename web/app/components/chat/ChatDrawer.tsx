@@ -159,7 +159,7 @@ export default function ChatDrawer({ open, onOpenChange: setOpen, userItems, cat
         type="button"
         onClick={openDrawer}
         aria-label="Open style assistant"
-        className="fixed bottom-6 left-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1A1A1A] text-white shadow-xl transition hover:bg-[#333] active:scale-95 max-md:hidden"
+        className="fixed bottom-6 left-[calc(1.5rem+env(safe-area-inset-left))] z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1A1A1A] text-white shadow-xl transition hover:bg-[#333] active:scale-95 max-md:hidden"
       >
         <span className="text-xl">✦</span>
         {hasNewLook && (
@@ -178,7 +178,7 @@ export default function ChatDrawer({ open, onOpenChange: setOpen, userItems, cat
         aria-modal="true"
         aria-label="Style assistant"
         inert={!open}
-        className={`fixed bottom-0 left-0 z-50 flex h-[85vh] w-full max-w-sm flex-col rounded-t-3xl bg-white shadow-2xl outline-none transition-transform duration-300 max-md:h-[92dvh] max-md:max-w-none max-md:motion-reduce:transition-none sm:bottom-4 sm:left-4 sm:rounded-3xl ${open ? "translate-y-0" : "translate-y-[110%]"}`}
+        className={`fixed bottom-0 left-0 z-50 flex h-[85vh] w-full max-w-sm flex-col rounded-t-3xl bg-white pl-[env(safe-area-inset-left)] shadow-2xl outline-none transition-transform duration-300 max-md:h-[92dvh] max-md:max-w-none max-md:motion-reduce:transition-none sm:bottom-4 sm:left-4 sm:rounded-3xl ${open ? "translate-y-0" : "translate-y-[110%]"}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E8E3DB] px-5 py-4">

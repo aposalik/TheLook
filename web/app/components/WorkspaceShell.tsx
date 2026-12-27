@@ -239,7 +239,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
       {accountOpen && <AuthDialog open onClose={() => setAccountOpen(false)} />}
 
       {studioSeed && (
-        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-5 backdrop-blur-sm max-md:overflow-hidden max-md:p-0 max-md:backdrop-blur-none" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
+        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-5 backdrop-blur-sm md:pl-[max(1.25rem,env(safe-area-inset-left))] md:pr-[max(1.25rem,env(safe-area-inset-right))] max-md:overflow-hidden max-md:p-0 max-md:backdrop-blur-none" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
           <div className="mx-auto min-h-[calc(100vh-2.5rem)] max-w-[1600px] overflow-hidden rounded-[28px] border border-white/20 bg-[#efebe4] shadow-2xl max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:rounded-none max-md:border-0">
             <div className="sticky top-0 z-[95] flex shrink-0 items-center justify-between border-b border-[#ded8cd] bg-[#faf8f4]/95 px-5 py-3 backdrop-blur-xl max-md:px-4 max-md:pb-1 max-md:pt-[calc(0.25rem+env(safe-area-inset-top))] max-md:backdrop-blur-none">
               <div><h2 id="studio-modal-title" className="text-sm font-bold text-[#28241f]">Edit in Outfit Studio</h2><p className="text-[11px] text-[#81786d] max-md:hidden">Seeded with the exact selected pieces and wearing roles.</p></div>
