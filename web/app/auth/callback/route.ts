@@ -20,7 +20,6 @@ export async function GET(request: NextRequest) {
     if (!error) return NextResponse.redirect(next);
   }
 
-  const errorUrl = new URL("/app", url.origin);
-  errorUrl.searchParams.set("auth_error", "We could not complete sign-in. Please try again.");
-  return NextResponse.redirect(errorUrl);
+  next.searchParams.set("auth_error", "1");
+  return NextResponse.redirect(next);
 }
