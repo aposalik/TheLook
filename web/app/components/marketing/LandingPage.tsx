@@ -145,15 +145,15 @@ export default function LandingPage() {
               <li>
                 <div className="grid h-72 grid-cols-[1.3fr_1fr] overflow-hidden rounded-2xl border border-[#E8E3DB]">
                   <div className="relative"><Image src="/garments/outerwear_cardigan-brown.jpg" alt="Photo of a brown cardigan" fill sizes="200px" className="object-cover" /></div>
-                  <div className="relative bg-[#F7F5F0]"><Image src="/cutouts/outerwear_cardigan-brown.png" alt="The same cardigan with its background removed" fill sizes="200px" className="object-contain p-3" /></div>
+                  <div className="relative bg-[#F7F5F0]"><Image src="/cutouts/outerwear_cardigan-brown.webp" alt="The same cardigan with its background removed" fill sizes="200px" className="object-contain p-3" /></div>
                 </div>
                 <h3 className="mt-6 text-xl font-semibold">1. Add your clothes</h3>
                 <p className="mt-2 leading-7 text-[#5F5954]">Upload photos or paste an image link. The background is removed in your browser and the garment is sorted for you.</p>
               </li>
               <li>
                 <div className="grid h-72 grid-cols-3 items-center gap-2 rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0] p-4">
-                  <div className="relative h-44 scale-125"><Image src="/cutouts/top_sweater-navy.png" alt="" fill sizes="180px" className="object-contain" /></div>
-                  <div className="relative h-44"><Image src="/cutouts/top_vest-brown.png" alt="" fill sizes="140px" className="object-contain" /></div>
+                  <div className="relative h-44 scale-125"><Image src="/cutouts/top_sweater-navy.webp" alt="" fill sizes="180px" className="object-contain" /></div>
+                  <div className="relative h-44"><Image src="/cutouts/top_vest-brown.webp" alt="" fill sizes="140px" className="object-contain" /></div>
                   <div className="relative h-44"><Image src="/showcase/corduroy-gray.png" alt="" fill sizes="140px" className="object-contain" /></div>
                 </div>
                 <h3 className="mt-6 text-xl font-semibold">2. Get outfits</h3>

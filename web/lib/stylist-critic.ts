@@ -1,3 +1,4 @@
+import path from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { askGeminiJson, geminiConfigured, parseDataImage, type InlineImage } from "./gemini";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent } from "./outfit-feedback";
@@ -18,6 +19,9 @@ import {
   rankJudgedCandidates,
   type VisualScores,
 } from "./stylist-judge";
+
+// Read when sharp first draws text. Without it, the contact sheet's labels are empty boxes on Vercel.
+process.env.FONTCONFIG_FILE ??= path.join(process.cwd(), "assets/fonts/fonts.conf");
 
 export type CandidateLook = Look & { lookId: string };
 
@@ -277,6 +281,8 @@ export async function buildCandidateContactSheet(
             const raw = await fetchImage(item);
             const thumb = await sharp(raw)
               .rotate()
+              // JPEG has no transparency; unflattened cutouts would turn black.
+              .flatten({ background: "#ffffff" })
               .resize({
                 width: IMG_W,
                 height: IMG_H,

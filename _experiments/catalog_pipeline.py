@@ -4,7 +4,7 @@ Input: a folder of {slot}_{name}.jpg product images (_experiments/capsule/).
 Output:
   data/catalog.json + web/data/catalog.json             : [{id, slot, title, color, palette, image, src, ...tags}]
   data/compat_matrix.json + web/data/compat_matrix.json : { id: { other_id: symmetrized_compat 0-1 } }
-  web/public/cutouts/*.png  : rembg display cutouts (NOT used for embeddings)
+  web/public/cutouts/*.webp : rembg display cutouts (NOT used for embeddings)
   web/public/garments/*.jpg : raw JPEG reference images used by Cloth-v4 try-on
 Embeddings use the RAW image (rembg cleaning hurts compat — verified).
 
@@ -213,12 +213,12 @@ def main():
                 warnings.append(f"{stem}: no tags and Gemini unavailable -> slot defaults used")
 
         # 2. background-removed display cutout
-        cut = CUT / f"{stem}.png"
+        cut = CUT / f"{stem}.webp"
         if cut.exists() and cut.stat().st_mtime >= p.stat().st_mtime:
             cut_img = Image.open(cut).convert("RGBA")
         else:
             cut_img = Image.open(io.BytesIO(remove(p.read_bytes()))).convert("RGBA")
-            cut_img.save(cut)
+            cut_img.save(cut, "WEBP", quality=88, alpha_quality=100, method=6)
             log(f"[rembg] cutout -> {cut.relative_to(ROOT)}")
 
         # 3. raw JPEG reference for Cloth-v4 try-on (renderable garments only)
@@ -239,7 +239,7 @@ def main():
             "title": entry.pop("title", None) or stem.split("_", 1)[-1].replace("-", " ").title(),
             "color": hexc,
             "palette": pal,
-            "image": f"/cutouts/{stem}.png",
+            "image": f"/cutouts/{stem}.webp",
             "src": str(p.relative_to(ROOT)),
             **entry,
             "tag_source": t.get("source", "manual"),

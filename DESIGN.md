@@ -65,7 +65,7 @@ Credits are only spent at step 5, on the chosen look. Steps 1–4 are free/preco
   "gender": "men",               // men|women|unisex
   "color": "#1f3a5f",            // dominant color (k-means) — for display
   "palette": "cool",             // warm|cool|neutral  (v3: undertone matching)
-  "image": "/cutouts/sku_084.png",
+  "image": "/cutouts/sku_084.webp",
   "price": 39.90
 }
 // compat_matrix.json : { "sku_084": { "sku_311": 0.62, "sku_205": 0.41, ... }, ... }  (symmetrized 0–1)

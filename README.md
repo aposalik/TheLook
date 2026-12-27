@@ -392,6 +392,17 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+### 5. Deploy to Vercel
+
+The live app runs at [thelook-murex.vercel.app](https://thelook-murex.vercel.app).
+
+- **Project settings**: root directory `web`, framework Next.js, function region `icn1` (Seoul), next to the Supabase database. Change the function region if the database moves.
+- **Environment**: set the variables from step 2 for Production and Preview. Use `ADMIN_USER_IDS` instead of `ADMIN_EMAILS`.
+- **Try-on**: `MOCK=1` keeps try-on in preview mode. For real renders, add `PERFECTCORP_KEY`, remove `MOCK`, and redeploy.
+- **Manual deploy**: run `vercel deploy` (preview) or `vercel deploy --prod` from the repository root.
+
+Vercel rejects function requests and responses over 4.5 MB, so routes that accept or return images must keep them smaller than that.
+
 ---
 
 ## Repository Structure

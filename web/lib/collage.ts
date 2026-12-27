@@ -32,11 +32,11 @@ export function upperCollageLayout(count: number, _width = W, _height = H): Uppe
 }
 
 async function bytesFor(input: CollageInput): Promise<Buffer> {
-  if (typeof input === "string") return readPublicImage(`cutouts/${input}.png`);
+  if (typeof input === "string") return readPublicImage(`cutouts/${input}.webp`);
   if (input.image?.startsWith("data:image/")) return Buffer.from(input.image.split(",").pop()!, "base64");
   if (isRemoteUrl(input.image)) return (await fetchRemoteImage(input.image!)).bytes;
   if (input.image?.startsWith("/")) return readPublicImage(input.image);
-  return readPublicImage(`cutouts/${input.id}.png`);
+  return readPublicImage(`cutouts/${input.id}.webp`);
 }
 
 /**
