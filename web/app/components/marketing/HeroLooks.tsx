@@ -9,8 +9,8 @@ const LOOKS = [
     photo: "/showcase/layered-vest.jpg",
     alt: "Man by a lake wearing a brown knit vest over a striped rugby shirt, with grey corduroy trousers",
     pieces: [
-      { name: "Striped rugby shirt", image: "/cutouts/top_sweater-navy.png" },
-      { name: "Brown knit vest", image: "/cutouts/top_vest-brown.png" },
+      { name: "Striped rugby shirt", image: "/cutouts/top_sweater-navy.webp" },
+      { name: "Brown knit vest", image: "/cutouts/top_vest-brown.webp" },
       { name: "Grey corduroys", image: "/showcase/corduroy-gray.png" },
     ],
   },
@@ -20,7 +20,7 @@ const LOOKS = [
     alt: "The same man wearing a cream striped polo with brown trousers",
     pieces: [
       { name: "Cream striped polo", image: "/showcase/polo-cream.png" },
-      { name: "Brown trousers", image: "/cutouts/bottom_trousers-brown.png" },
+      { name: "Brown trousers", image: "/cutouts/bottom_trousers-brown.webp" },
     ],
   },
   {
@@ -28,8 +28,8 @@ const LOOKS = [
     photo: "/showcase/rugby-polo.jpg",
     alt: "The same man wearing the striped rugby shirt with brown trousers",
     pieces: [
-      { name: "Striped rugby shirt", image: "/cutouts/top_sweater-navy.png" },
-      { name: "Brown trousers", image: "/cutouts/bottom_trousers-brown.png" },
+      { name: "Striped rugby shirt", image: "/cutouts/top_sweater-navy.webp" },
+      { name: "Brown trousers", image: "/cutouts/bottom_trousers-brown.webp" },
     ],
   },
 ];
