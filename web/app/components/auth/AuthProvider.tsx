@@ -5,13 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
-type EmailCredentials = {
-  email: string;
-  password: string;
-  captchaToken?: string;
-};
-
-type AuthResult = { error: string | null; needsEmailVerification?: boolean };
+type AuthResult = { error: string | null };
 
 type AuthContextValue = {
   user: User | null;
@@ -23,8 +17,6 @@ type AuthContextValue = {
   /** This browser still holds a guest session from before accounts were required. */
   hasGuestSession: boolean;
   isVerifiedAccount: boolean;
-  signInWithEmail: (credentials: EmailCredentials) => Promise<AuthResult>;
-  signUpWithEmail: (credentials: EmailCredentials) => Promise<AuthResult>;
   signInWithGoogle: () => Promise<AuthResult>;
   signOut: () => Promise<AuthResult>;
 };
@@ -58,44 +50,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [supabase]);
 
-  const signInWithEmail = useCallback(async ({ email, password, captchaToken }: EmailCredentials): Promise<AuthResult> => {
-    if (!supabase) return { error: "Supabase is not configured." };
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-      options: captchaToken ? { captchaToken } : undefined,
-    });
-    return { error: error?.message ?? null };
-  }, [supabase]);
-
-  const signUpWithEmail = useCallback(async ({ email, password, captchaToken }: EmailCredentials): Promise<AuthResult> => {
-    if (!supabase) return { error: "Supabase is not configured." };
-    const emailRedirectTo = `${window.location.origin}/auth/callback`;
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo,
-        ...(captchaToken ? { captchaToken } : {}),
-      },
-    });
-    // Supabase returns a fake success with an identities[] array when the email
-    // already exists but email confirmation is on — surface it clearly.
-    if (!error && data.user && data.user.identities?.length === 0) {
-      return { error: "An account with that email already exists. Try signing in instead." };
-    }
-    return {
-      error: error?.message ?? null,
-      needsEmailVerification: !error && !data.session,
-    };
-  }, [supabase]);
-
   const signInWithGoogle = useCallback(async (): Promise<AuthResult> => {
     if (!supabase) return { error: "Supabase is not configured." };
-    const redirectTo = `${window.location.origin}/auth/callback`;
+    // Google replaces this page, so the callback has to be told where to come back to.
+    const redirectTo = new URL("/auth/callback", window.location.origin);
+    redirectTo.searchParams.set("next", window.location.pathname + window.location.search);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo },
+      // Without the prompt, Google can reuse the last account, leaving no way to switch to another one.
+      options: { redirectTo: redirectTo.href, queryParams: { prompt: "select_account" } },
     });
     return { error: error?.message ?? null };
   }, [supabase]);
@@ -122,8 +85,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isGuest: false,
       hasGuestSession,
       isVerifiedAccount,
-      signInWithEmail,
-      signUpWithEmail,
       signInWithGoogle,
       signOut,
     }}>

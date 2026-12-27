@@ -86,7 +86,7 @@ const PRIVACY_POINTS = [
 const FAQS = [
   {
     question: "Do I need an account?",
-    answer: "Yes. Your wardrobe, photos and outfits are saved to your account, so they’re there on any device you sign in on. Creating one is free.",
+    answer: "Yes. Your wardrobe, photos and outfits are saved to your account, so they’re there on any device you sign in on. You sign in with Google, and it’s free.",
   },
   {
     question: "What happens when I’ve used my try-ons for the day?",

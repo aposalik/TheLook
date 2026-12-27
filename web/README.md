@@ -17,12 +17,11 @@ Use `MOCK=1` in `.env.local` for credit-free UI development. Never commit `.env.
 ## Hosted Supabase Auth setup
 
 1. Add the Project URL and **publishable** key to `web/.env.local` using `.env.local.example`.
-2. In Supabase Dashboard → Authentication → Providers, enable Anonymous and Email. Require email confirmation for permanent email accounts.
-3. Configure Google in Supabase and its Google OAuth client, then allow `/auth/callback` for local and deployed application URLs.
-4. Add `http://localhost:3000/auth/callback` and the production callback URL under Authentication URL configuration.
-5. Optionally create a free Cloudflare Turnstile widget, put only its site key in `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, and configure the Turnstile secret directly in Supabase Auth CAPTCHA settings.
+2. In Google Cloud, create an OAuth client of type **Web application**. Its only redirect URI is Supabase's own callback, `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. In Supabase Dashboard → Authentication → Providers, enable Google with that client's ID and secret, and turn **Email** and **Anonymous sign-ins** off.
+4. Under Authentication → URL Configuration, set the Site URL to the deployed address and add `http://localhost:3000/**` to the redirect URLs. The app adds the current page to its callback address, so an exact URL without the wildcard does not match, and Supabase sends people to the Site URL instead.
 
-Guests receive an anonymous Supabase identity automatically. Before switching to a permanent account, the UI warns that guest data will not transfer. Browser data is temporarily scoped by user ID until Phases C/D move files and metadata to hosted Storage/Postgres.
+Google is the only way to sign in. Keep the Email provider off: hiding a form does not stop anyone from calling the Supabase API. Supabase also links a Google sign-in to an existing account with the same address, so a password someone else set on that address would keep working.
 
 ## Checks
 

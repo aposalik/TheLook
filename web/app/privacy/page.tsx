@@ -66,9 +66,10 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-base font-bold text-[#1A1A1A]">3. Accounts</h2>
             <p className="mt-2">
-              You need an account to use TheLook, created with Google or your email address. Your wardrobe, photos and
-              outfits belong to that account, and other people cannot see them unless you share something as described
-              in section 5. Guest sessions are no longer available.
+              You need an account to use TheLook, and you sign in with Google. Google gives us your name, email address
+              and profile picture, which are stored with your account; we never receive your Google password. Your
+              wardrobe, photos and outfits belong to that account, and other people cannot see them unless you share
+              something as described in section 5. Guest sessions are no longer available.
             </p>
           </section>
 

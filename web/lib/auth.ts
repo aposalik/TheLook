@@ -21,7 +21,7 @@ export async function requireVerifiedAccount() {
     return {
       user: null,
       response: NextResponse.json(
-        { error: "A verified Google or email account is required for Show on me." },
+        { error: "Sign in with Google to use Show on me." },
         { status: 403 },
       ),
     };
