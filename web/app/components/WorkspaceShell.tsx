@@ -181,7 +181,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const activeExport = mode === "studio" ? studioExport : fittingExport;
 
   return (
-    <div className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden">
+    <div data-workspace className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden">
       <TopBar
         mode={mode}
         onModeChange={(next) => changeMode(next)}

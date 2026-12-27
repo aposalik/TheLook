@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ChatMessage, { type Message } from "./ChatMessage";
+import { postJson } from "@/lib/post-json";
 import type { Item, WeatherContext } from "@/lib/recommend";
 
 type Props = {
@@ -21,7 +22,6 @@ type ChatResponse = {
   date?: string | null;
   itemIds?: string[];
   noOutfit?: boolean;
-  error?: string;
 };
 
 const SUGGESTIONS = [
@@ -97,23 +97,13 @@ export default function ChatDrawer({ open, onOpenChange: setOpen, userItems, cat
     setLoading(true);
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          history,
-          wardrobe: activeWardrobe.map(slim),
-          today: localToday(),
-          userWeather,
-        }),
-      });
-      const data = await res.json() as ChatResponse;
-
-      if (!res.ok || data.error) {
-        setMessages((prev) => [...prev, { role: "error", text: data.error ?? `Something went wrong (HTTP ${res.status}).` }]);
-        return;
-      }
+      const data = await postJson<ChatResponse>("/api/chat", {
+        message: text,
+        history,
+        wardrobe: activeWardrobe.map(slim),
+        today: localToday(),
+        userWeather,
+      }, 60_000);
 
       // Map returned IDs back to the local items so cards show the real cutout images.
       const byId = new Map(activeWardrobe.map((i) => [i.id, i]));

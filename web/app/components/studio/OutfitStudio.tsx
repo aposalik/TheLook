@@ -27,6 +27,7 @@ import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
 import {
   MAX_STUDIO_NODES,
@@ -231,16 +232,14 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setCritiquing(true);
     const swapCount = swapCountRef.current;
     try {
-      const response = await fetch(`/api/studio/looks/${persistence.lookId}/critique`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ document }) });
-      if (!response.ok) {
-        const failure = await response.json().catch(() => null) as { error?: string } | null;
-        showToast(failure?.error ?? "Visual critique failed.");
-        return;
-      }
-      const result = await response.json() as { deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string };
+      const result = await postJson<{ deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string }>(
+        `/api/studio/looks/${persistence.lookId}/critique`, { document }, 60_000,
+      );
       if (swapCount !== swapCountRef.current) { showToast("The outfit changed during the critique. Request a new one."); return; }
       setAnalysis(result.deterministic); setCritique(result.critique); setCritiqueWarning(result.warning ?? null);
       showToast(result.critique ? "Gemini visual critique complete." : result.warning ?? "Deterministic analysis is ready.");
+    } catch (error) {
+      showToast((error as Error).message);
     } finally { setCritiquing(false); }
   }, [persistence.currentSnapshot, persistence.lookId, showToast]);
 

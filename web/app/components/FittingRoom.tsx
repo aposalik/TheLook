@@ -30,6 +30,7 @@ import {
   type StylePreferences,
   type WeatherContext,
 } from "@/lib/recommend";
+import { postJson } from "@/lib/post-json";
 import type { AvatarFeedItem } from "@/lib/avatar-feed";
 import {
   createOutfitHistory,
@@ -677,15 +678,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const res = await fetch("/api/weather", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-          });
-          const wx = await res.json() as WeatherContext & { error?: string };
-          if (!res.ok || wx.error) {
-            throw new Error(wx.error ?? "Could not fetch weather for your coordinates.");
-          }
+          const wx = await postJson<WeatherContext>("/api/weather", { lat: pos.coords.latitude, lon: pos.coords.longitude }, 20_000);
           const nextPrefs: StylePreferences = { ...preferences, weather: wx };
           setPreferences(nextPrefs);
           if (user) safeSetStorage(userKey(PREFS_KEY, user.id), JSON.stringify(nextPrefs));
@@ -721,15 +714,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setWeatherLoading(true);
     setWeatherModalError(null);
     try {
-      const res = await fetch("/api/weather", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ location: city }),
-      });
-      const wx = await res.json() as WeatherContext & { error?: string };
-      if (!res.ok || wx.error) {
-        throw new Error(wx.error ?? `Could not find weather for "${city}".`);
-      }
+      const wx = await postJson<WeatherContext>("/api/weather", { location: city }, 20_000);
       const nextPrefs: StylePreferences = { ...preferences, weather: wx };
       setPreferences(nextPrefs);
       if (user) safeSetStorage(userKey(PREFS_KEY, user.id), JSON.stringify(nextPrefs));
@@ -757,26 +742,19 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     try {
       const seed = Date.now() + generationSeedRef.current++;
       const wardrobeItems = userItems.map(stripItemImages);
-      const res = await fetch("/api/recommend", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          anchors: anchorIds,
-          wardrobeItems,
-          recentlyUsedItemIds,
-          seed,
-          preferences: effectivePreferences,
-          feedback: outfitFeedback,
-        }),
-      });
-      const data = await res.json() as {
-        error?: string;
+      const data = await postJson<{
         looks?: Look[];
         usedAnchorIds?: string[];
         releasedAnchorIds?: string[];
         relaxed?: boolean;
-      };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      }>("/api/recommend", {
+        anchors: anchorIds,
+        wardrobeItems,
+        recentlyUsedItemIds,
+        seed,
+        preferences: effectivePreferences,
+        feedback: outfitFeedback,
+      }, 30_000);
       let looks: Look[] = data.looks ?? [];
       if (!looks.length) throw new Error("Your wardrobe needs at least one compatible top or dress and a matching bottom.");
 
@@ -788,21 +766,18 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         ? `Generated compatible outfits after releasing ${releasedTitles.length ? releasedTitles.join(", ") : `${releasedAnchorIds.length} conflicting selection${releasedAnchorIds.length === 1 ? "" : "s"}`}.`
         : null;
 
-      const stylist = await fetch("/api/stylist/rerank", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          candidates: looks,
-          wardrobeItems,
-          anchors: effectiveAnchorIds,
-          recentlyUsedItemIds,
-          seed,
-          preferences: effectivePreferences,
-          feedback: outfitFeedback,
-        }),
-      });
-      const styled = await stylist.json() as { looks?: Look[]; source?: string; warning?: string };
-      if (stylist.ok && Array.isArray(styled.looks) && styled.looks.length) looks = styled.looks;
+      type Styled = { looks?: Look[]; source?: string; warning?: string };
+      const styled = await postJson<Styled>("/api/stylist/rerank", {
+        candidates: looks,
+        wardrobeItems,
+        anchors: effectiveAnchorIds,
+        recentlyUsedItemIds,
+        seed,
+        preferences: effectivePreferences,
+        feedback: outfitFeedback,
+        // The outfits are already found, so without the stylist they are shown in our own order.
+      }, 45_000).catch((): Styled => ({ warning: "The AI stylist was not available. These outfits are ranked by our own engine." }));
+      if (styled.looks?.length) looks = styled.looks;
       looks = looks.map((look) => ({ ...look, items: look.items.map((item) => hydrateItemImage(item, availableItems)) }));
       const source = styled.source === "gemini" ? "gemini" : "deterministic";
       setStylistSource(source);
@@ -921,25 +896,19 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       const itemsPayload = items.map((i) => (
         i.source === "user" ? i : { ...i, image: undefined }
       ));
-      const res = await fetch("/api/tryon-look", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          photoBase64: photo,
-          avatarId: activeAvatarId,
-          itemIds: items.map((i) => i.id),
-          items: itemsPayload,
-        }),
-      });
-      const data = await res.json() as {
-        error?: string;
+      const data = await postJson<{
         renderPath?: string;
         resultUrl?: string;
         mock?: boolean;
         renderedItemIds?: string[];
         layerWarning?: string | null;
-      };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      }>("/api/tryon-look", {
+        photoBase64: photo,
+        avatarId: activeAvatarId,
+        itemIds: items.map((i) => i.id),
+        items: itemsPayload,
+        // Longer than the route's own 300 s, so a render that was paid for is not given up on.
+      }, 310_000);
       const expectedRenderableIds = items
         .filter((item) => !["shoe", "accessory"].includes(item.category ?? item.slot))
         .map((item) => item.id);
