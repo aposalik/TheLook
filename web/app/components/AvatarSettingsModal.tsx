@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Avatar = { id: string; url: string; storagePath?: string; isCutout?: boolean };
+export type Avatar = { id: string; url: string; storagePath?: string; isCutout?: boolean };
 
 type Props = {
   open: boolean;
@@ -16,6 +16,9 @@ type Props = {
   onOpenUploadModal: () => void;
   onClose: () => void;
 };
+
+/** What both layouts pass through to open this dialog. */
+export type AvatarControls = Omit<Props, "open" | "onClose">;
 
 export default function AvatarSettingsModal({
   open,
@@ -44,20 +47,21 @@ export default function AvatarSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+      className="touch-targets fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="avatar-settings-title"
     >
       <div
-        className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl flex flex-col max-h-[85vh]"
+        className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl flex flex-col max-h-[85vh] max-md:max-h-full max-md:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#E8E3DB]">
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E8E3DB]">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-[#1A1A1A]">Avatar Settings</h2>
+              <h2 id="avatar-settings-title" className="text-base font-semibold text-[#1A1A1A]">Avatar Settings</h2>
               <span className="rounded-full bg-[#F7F5F0] border border-[#E8E3DB] px-2 py-0.5 text-[10px] font-semibold text-[#8A8480]">
                 {avatars.length} saved
               </span>
@@ -69,7 +73,7 @@ export default function AvatarSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 w-8 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] transition flex items-center justify-center text-sm"
+            className="h-8 w-8 shrink-0 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] transition flex items-center justify-center text-sm"
             aria-label="Close"
           >
             ✕
@@ -98,7 +102,7 @@ export default function AvatarSettingsModal({
               return (
                 <div
                   key={av.id}
-                  className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${
+                  className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${isConfirming ? "max-md:flex-wrap" : ""} ${
                     isActive
                       ? "border-[#1A1A1A] bg-[#F7F5F0]/60 ring-1 ring-[#1A1A1A]"
                       : "border-[#E8E3DB] bg-white hover:border-[#C4A882]"
@@ -144,7 +148,7 @@ export default function AvatarSettingsModal({
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 ml-auto">
                     {!isActive && !isConfirming && (
                       <button
                         type="button"
@@ -180,7 +184,8 @@ export default function AvatarSettingsModal({
                         type="button"
                         onClick={() => setConfirmDeleteId(av.id)}
                         title="Delete avatar from account and cloud storage"
-                        className="rounded-xl border border-[#E8E3DB] p-2 text-[#8A8480] hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50/50 transition"
+                        aria-label={`Delete avatar ${index + 1}`}
+                        className="grid place-items-center rounded-xl border border-[#E8E3DB] p-2 text-[#8A8480] hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50/50 transition"
                       >
                         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path

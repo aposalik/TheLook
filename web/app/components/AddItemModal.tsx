@@ -448,14 +448,14 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="touch-targets fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={resetAndClose}
       role="dialog"
       aria-modal="true"
       aria-label="Add to wardrobe"
     >
       <div
-        className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl max-h-[90vh] flex flex-col"
+        className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl max-h-[90vh] flex flex-col max-md:max-h-full max-md:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -470,7 +470,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
           <button
             type="button"
             onClick={resetAndClose}
-            className="h-8 w-8 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] hover:border-[#1A1A1A] transition"
+            className="h-8 w-8 shrink-0 rounded-full border border-[#E8E3DB] text-[#8A8480] hover:text-[#1A1A1A] hover:border-[#1A1A1A] transition"
             aria-label="Close"
           >
             ×
@@ -511,9 +511,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
         <div className="mt-4 flex-1 overflow-y-auto space-y-4 pr-0.5">
           {mode === "bulk" ? (
             <>
-              <div
-                onClick={() => !bulkWorking && bulkFileRef.current?.click()}
-                className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-5 text-center hover:bg-[#F3EADA] cursor-pointer transition"
+              <label
+                className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-5 text-center hover:bg-[#F3EADA] cursor-pointer transition focus-within:border-[#1A1A1A]"
               >
                 <div className="h-10 w-10 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-lg">
                   ++
@@ -529,10 +528,11 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                   type="file"
                   accept="image/*"
                   multiple
-                  className="hidden"
+                  disabled={bulkWorking}
+                  className="sr-only"
                   onChange={handleBulkFiles}
                 />
-              </div>
+              </label>
 
               {bulkItems.length > 0 && (
                 <div className="space-y-2.5">
@@ -578,7 +578,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                                 prev.map((b) => (b.id === entry.id ? { ...b, title: e.target.value } : b))
                               )
                             }
-                            placeholder="Item name"
+                            aria-label="Item name"
+                    placeholder="Item name"
                             className="w-full rounded-lg border border-[#E8E3DB] px-2.5 py-1 text-xs font-medium text-[#1A1A1A] outline-none focus:border-[#1A1A1A]"
                           />
                           <button
@@ -609,7 +610,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                                       )
                                     )
                                   }
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                                  className={`rounded-full px-2 py-0.5 text-[10px] max-md:px-3 max-md:text-xs font-semibold transition ${
                                     active
                                       ? "bg-[#1A1A1A] text-white"
                                       : "bg-[#F7F5F0] text-[#8A8480] hover:text-[#1A1A1A]"
@@ -652,9 +653,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
               )}
             </>
           ) : mode === "device" ? (
-            <div
-              onClick={() => !working && fileRef.current?.click()}
-              className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-6 text-center hover:bg-[#F3EADA] cursor-pointer transition"
+            <label
+              className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-6 text-center hover:bg-[#F3EADA] cursor-pointer transition focus-within:border-[#1A1A1A]"
             >
               {working ? (
                 <>
@@ -666,14 +666,14 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                   <div className="h-10 w-10 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-xl">
                     ↑
                   </div>
-                  <p className="text-sm font-semibold text-[#1A1A1A]">Click to choose a photo</p>
+                  <p className="text-sm font-semibold text-[#1A1A1A]">Choose a photo</p>
                   <p className="text-[11px] text-[#8A8480]">
                     Any top, bottom, dress, shoe, or accessory — AI auto-detects the category
                   </p>
                 </>
               )}
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleSingleFile} />
-            </div>
+              <input ref={fileRef} type="file" accept="image/*" disabled={working} className="sr-only" onChange={handleSingleFile} />
+            </label>
           ) : (
             <div className="flex flex-col gap-2">
               <label className="text-xs font-semibold text-[#1A1A1A]">Image URL</label>
@@ -683,7 +683,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
                   placeholder="https://…/garment.jpg"
-                  className="flex-1 rounded-xl border border-[#E8E3DB] px-3 py-2 text-sm outline-none focus:border-[#1A1A1A]"
+                  aria-label="Image URL"
+                  className="min-w-0 flex-1 rounded-xl border border-[#E8E3DB] px-3 py-2 text-sm outline-none focus:border-[#1A1A1A]"
                 />
                 <button
                   type="button"
@@ -711,6 +712,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
+                    aria-label="Item name"
                     placeholder="Item name"
                     className="rounded-xl border border-[#E8E3DB] px-3 py-2 text-sm outline-none focus:border-[#1A1A1A]"
                   />

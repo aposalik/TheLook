@@ -1,33 +1,28 @@
 "use client";
 import { useState } from "react";
 import type { Item } from "@/lib/recommend";
-import AvatarSettingsModal from "./AvatarSettingsModal";
+import AvatarSettingsModal, { type AvatarControls } from "./AvatarSettingsModal";
 
-type Avatar = { id: string; url: string; storagePath?: string; isCutout?: boolean };
-type Props = {
-  activeItem: Item | null; customPhoto: string | null; tryOnResult: string | null;
-  mockPreview: { photo: string; garment: string; title: string } | null;
+type Props = AvatarControls & {
+  activeItem: Item | null; customPhoto: string | null;
+  /** The rendered look on the stage: clickable and savable. */
+  result: string | null; isMock: boolean;
   isLoading: boolean; error: string | null;
-  avatars: Avatar[]; activeAvatarId: string | null;
-  onSelectAvatar: (id: string) => void; onRemoveAvatar: (id: string) => void;
-  hasMoreAvatars: boolean; isLoadingMoreAvatars: boolean; onLoadMoreAvatars: () => void;
-  onOpenUploadModal: () => void;
   onTryOn: () => void;
   onPrevAvatar: () => void; onNextAvatar: () => void;
   onSaveLook: () => void; onOpenLook: () => void; onShareLook?: () => void;
 };
 
 export default function AvatarStage({
-  activeItem, customPhoto, tryOnResult, mockPreview, isLoading, error,
+  activeItem, customPhoto, result, isMock, isLoading, error,
   avatars, activeAvatarId, onSelectAvatar, onRemoveAvatar, onOpenUploadModal, onTryOn,
   hasMoreAvatars, isLoadingMoreAvatars, onLoadMoreAvatars,
   onPrevAvatar, onNextAvatar, onSaveLook, onOpenLook, onShareLook,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const resultImg = tryOnResult ?? mockPreview?.garment ?? null; // a rendered look (clickable + savable)
   const activeAvatar = avatars.find((a) => a.id === activeAvatarId);
   const isCutout = activeAvatar?.isCutout ?? false;
-  const previewImg = resultImg ?? customPhoto;                   // what fills the 9:16 stage
+  const previewImg = result ?? customPhoto; // what fills the 9:16 stage
   const canSwitch = avatars.length > 1;
 
   return (
@@ -99,11 +94,11 @@ export default function AvatarStage({
                 <p className="mt-7 text-[10px] tracking-wide text-white/35">Powered by YouCam Cloth-v4</p>
               </div>
             </div>
-          ) : resultImg ? (
+          ) : result ? (
             <button onClick={onOpenLook} className="group absolute inset-0 h-full w-full" title="See the pieces in this look">
-              <img src={resultImg} alt="Try-on result" className="h-full w-full object-cover" />
+              <img src={result} alt="Try-on result" className="h-full w-full object-cover" />
               <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white opacity-0 transition group-hover:opacity-100">Tap to see the pieces</span>
-              {mockPreview && <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Mock</span>}
+              {isMock && <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Mock</span>}
             </button>
           ) : previewImg ? (
             <img
@@ -195,8 +190,8 @@ export default function AvatarStage({
       />
 
       <div className="mt-4 flex items-center justify-between gap-2 px-4 pb-5 pt-3 border-t border-[#E8E3DB] sm:gap-3 sm:px-6">
-        <button onClick={onSaveLook} disabled={!resultImg} title={resultImg ? "Save to your lookbook" : "Render a look first"} className="rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95 disabled:opacity-40">Save look</button>
-        {onShareLook && resultImg && <button type="button" onClick={onShareLook} className="mr-auto rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95">Share</button>}
+        <button onClick={onSaveLook} disabled={!result} title={result ? "Save to your lookbook" : "Render a look first"} className="rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95 disabled:opacity-40">Save look</button>
+        {onShareLook && result && <button type="button" onClick={onShareLook} className="mr-auto rounded-xl border border-[#E8E3DB] whitespace-nowrap bg-white px-3 py-2.5 sm:px-4 text-sm font-medium text-[#1A1A1A] transition hover:border-[#C4A882] active:scale-95">Share</button>}
         <button onClick={onTryOn} disabled={isLoading || !customPhoto} className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#1A1A1A] px-4 py-2.5 sm:px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#333] active:scale-95 disabled:opacity-40">
           <svg className="hidden h-4 w-4 sm:block" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />

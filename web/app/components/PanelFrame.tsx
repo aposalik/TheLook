@@ -55,8 +55,8 @@ export default function PanelFrame({ title, description, size = "lg", onClose, c
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/55 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl border border-[#E8E3DB] bg-white text-[#1A1A1A] shadow-2xl outline-none ${WIDTHS[size]}`}>
+    <div className="touch-targets fixed inset-0 z-[90] grid place-items-center bg-black/55 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`flex max-h-[92vh] max-md:max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden rounded-3xl border border-[#E8E3DB] bg-white text-[#1A1A1A] shadow-2xl outline-none ${WIDTHS[size]}`}>
         <div className="flex items-start justify-between gap-4 border-b border-[#E8E3DB] px-5 py-4 sm:px-6">
           <div>
             <h2 id={titleId} className="text-base font-semibold">{title}</h2>

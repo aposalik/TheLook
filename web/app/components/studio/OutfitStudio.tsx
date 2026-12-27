@@ -23,6 +23,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/app/components/auth/AuthProvider";
+import { useBackDismiss } from "@/app/hooks/useBackDismiss";
+import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
 import type { Item } from "@/lib/recommend";
@@ -40,6 +42,7 @@ import {
   toggleNodeLock,
   transformNode,
   undo,
+  type NodeTransform,
   type StudioEditorState,
   type StudioNode,
 } from "@/lib/studio/editor";
@@ -50,6 +53,8 @@ import { DEFAULT_SPLIT_POSITION } from "@/lib/studio/split-inspection";
 import ReplacementPanel from "./ReplacementPanel";
 import StudioArtboard from "./StudioArtboard";
 import { StudioPlanningPanel, StudioTemplateChooser } from "./StudioExpansionPanels";
+import StudioMobile from "./StudioMobile";
+import StudioResults from "./StudioResults";
 import WardrobeDock from "./WardrobeDock";
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -101,6 +106,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   onExportAvailabilityChange,
 }, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
+  const isPhone = useIsPhone();
   const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
@@ -176,7 +182,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setCritique(null);
     setCritiqueWarning(null);
     // The pick can come from a wardrobe page the feed has not loaded, and reopening a draft takes its images from the feed.
-    wardrobeFeed.mutate((items) => items.some((entry) => entry.id === item.id) ? items : [...items, item]);
+    // Demo pieces are already loaded here; adding one to the feed would list it twice in the Fitting Room.
+    if (!wardrobe.some((entry) => entry.id === item.id)) wardrobeFeed.mutate((items) => [...items, item]);
     showToast(`Swapped ${target.item.title} for ${item.title}.`);
   }
 
@@ -283,11 +290,123 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
   }
 
+  function reportFailure(fallback: string) {
+    return (error: unknown) => showToast(error instanceof Error ? error.message : fallback);
+  }
+
+  function runAnalysis() {
+    void analyzeCurrent().catch(reportFailure("Analysis failed."));
+  }
+
+  function runCritique() {
+    return critiqueWithGemini().catch(reportFailure("Visual critique failed."));
+  }
+
+  function saveDraft() {
+    void persistence.syncNow().then(() => showToast(isVerifiedAccount ? "Draft synced." : "Draft saved on this device.")).catch(reportFailure("Draft save failed."));
+  }
+
+  function deleteDocument() {
+    if (!window.confirm("Delete this outfit document? This cannot be undone.")) return;
+    void persistence.removeCurrent().catch(reportFailure("Could not delete the outfit."));
+  }
+
+  function reloadRemote() {
+    void persistence.reloadRemote().catch(reportFailure("Reload failed."));
+  }
+
+  function toggleSplitInspection() {
+    if (!selected) return;
+    setSplitInspectionNodeId((current) => {
+      if (current !== selected.id) setSplitPosition(DEFAULT_SPLIT_POSITION);
+      return current === selected.id ? null : selected.id;
+    });
+  }
+
   useImperativeHandle(ref, () => ({ exportWebP: exportPreview }));
 
   useEffect(() => {
     onExportAvailabilityChange?.(editor.present.nodes.length > 0, exporting);
   }, [editor.present.nodes.length, exporting, onExportAvailabilityChange]);
+
+  const transformGarment = (id: string, transform: Partial<NodeTransform>) => setEditor((current) => transformNode(current, id, transform));
+  const splitInspection = selected ? {
+    active: splitInspectionActive,
+    position: splitPosition,
+    selectedLabel: selected.item.title,
+    onPositionChange: setSplitPosition,
+  } : undefined;
+  const replacing = active && selected !== null && selected.id === replacingNodeId;
+  useBackDismiss(isPhone && templateChooserOpen, () => setTemplateChooserOpen(false));
+  useBackDismiss(isPhone && replacing, closeReplacement);
+  const results = <StudioResults analysis={analysis} critique={critique} warning={critiqueWarning} />;
+  const overlays = (
+    <>
+      <StudioTemplateChooser
+        activeTemplateId={persistence.document?.templateId ?? "blank"}
+        open={templateChooserOpen}
+        onApply={(templateId) => {
+          persistence.applyTemplate(templateId);
+          showToast("Layout template applied.");
+        }}
+        onClose={() => setTemplateChooserOpen(false)}
+      />
+
+      {replacing && selected && (
+        <ReplacementPanel
+          nodes={editor.present.nodes}
+          target={selected}
+          localWardrobe={isGuest ? userItems : null}
+          onPick={(item) => replaceSelected(selected, item)}
+          onClose={closeReplacement}
+        />
+      )}
+
+      {/* The live region outlives each message; one inserted together with its text is often not announced. */}
+      <div role="status" className="pointer-events-none fixed bottom-40 left-1/2 z-50 max-md:bottom-auto max-md:top-[calc(4rem+env(safe-area-inset-top))] w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 text-center">
+        {toast && <p className="rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</p>}
+      </div>
+    </>
+  );
+
+  if (isPhone) {
+    return (
+      <main className="h-full bg-[#efebe4] text-[#28241f]">
+        <StudioMobile
+          editor={editor}
+          setEditor={setEditor}
+          selected={selected}
+          layers={orderedLayers}
+          persistence={persistence}
+          canvasStyle={canvasStyle}
+          wardrobe={wardrobe}
+          feed={wardrobeFeed}
+          splitInspection={splitInspection}
+          results={results}
+          verified={isVerifiedAccount}
+          savingLook={savingLook}
+          exporting={exporting}
+          critiquing={critiquing}
+          onSelect={selectStudioNode}
+          onTransform={transformGarment}
+          onAdd={addItem}
+          onSwap={(item) => selected && replaceSelected(selected, item)}
+          onFindReplacement={() => selected && setReplacingNodeId(selected.id)}
+          onToggleSplit={toggleSplitInspection}
+          onAnalyze={runAnalysis}
+          onCritique={runCritique}
+          onSaveLook={() => void saveToLooks()}
+          onSaveDraft={saveDraft}
+          onExport={() => void exportPreview()}
+          onOpenTemplates={() => setTemplateChooserOpen(true)}
+          onDelete={deleteDocument}
+          onReload={reloadRemote}
+          onNotice={showToast}
+        />
+        {overlays}
+      </main>
+    );
+  }
 
   return (
     <main className="flex min-h-screen flex-col overflow-x-hidden bg-[#efebe4] text-[#28241f]">
@@ -320,15 +439,15 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
             <Save aria-hidden="true" className="h-3.5 w-3.5" />
             {savingLook ? "Saving…" : persistence.lookId ? "Update Look" : "Save to Looks"}
           </button>
-          <button type="button" onClick={() => void analyzeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Analysis failed."))} disabled={!editor.present.nodes.length} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] disabled:opacity-45"><ScanSearch aria-hidden="true" className="h-3.5 w-3.5" />Analyze</button>
-          <button type="button" onClick={() => void critiqueWithGemini().catch((error) => showToast(error instanceof Error ? error.message : "Visual critique failed."))} disabled={!persistence.lookId || critiquing} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#725d8a] px-3 text-[10px] font-bold text-white disabled:opacity-45"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />{critiquing ? "Reviewing…" : "Visual critique"}</button>
+          <button type="button" onClick={runAnalysis} disabled={!editor.present.nodes.length} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] disabled:opacity-45"><ScanSearch aria-hidden="true" className="h-3.5 w-3.5" />Analyze</button>
+          <button type="button" onClick={runCritique} disabled={!persistence.lookId || critiquing} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#725d8a] px-3 text-[10px] font-bold text-white disabled:opacity-45"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />{critiquing ? "Reviewing…" : "Visual critique"}</button>
           <button type="button" onClick={persistence.newDocument} disabled={!persistence.ready} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />New</button>
           <button type="button" onClick={persistence.duplicateCurrent} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ddd7cc] bg-white px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><Copy aria-hidden="true" className="h-3.5 w-3.5" />Duplicate</button>
           <button type="button" onClick={() => setTemplateChooserOpen(true)} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><LayoutTemplate aria-hidden="true" className="h-3.5 w-3.5" />Templates</button>
           <button type="button" aria-expanded={planningOpen} onClick={() => setPlanningOpen((open) => !open)} disabled={!persistence.document} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d8c9b5] bg-[#f4ede3] px-3 text-[10px] font-bold hover:border-[#a88d67] disabled:opacity-40"><ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />Plan</button>
           <button
             type="button"
-            onClick={() => void persistence.syncNow().then(() => showToast(isVerifiedAccount ? "Draft synced." : "Draft saved on this device.")).catch((error) => showToast(error instanceof Error ? error.message : "Draft save failed."))}
+            onClick={saveDraft}
             disabled={!persistence.document || persistence.syncState === "saving"}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#bfd0c5] bg-[#edf5f0] px-3 text-[10px] font-bold text-[#355f4e] hover:border-[#789b88] disabled:opacity-40"
           >
@@ -337,10 +456,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (!window.confirm("Delete this outfit document? This cannot be undone.")) return;
-              void persistence.removeCurrent().catch((error) => showToast(error instanceof Error ? error.message : "Could not delete the outfit."));
-            }}
+            onClick={deleteDocument}
             disabled={!persistence.document}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ead0cb] bg-white px-3 text-[10px] font-bold text-[#9b4b40] hover:bg-[#fff5f3] disabled:opacity-40"
           ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete</button>
@@ -348,7 +464,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
           {persistence.syncState === "conflict" && (
             <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
               <span className="text-[10px] font-semibold text-amber-800">Newer cloud version</span>
-              <button type="button" onClick={() => void persistence.reloadRemote().catch((error) => showToast(error instanceof Error ? error.message : "Reload failed."))} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Reload</button>
+              <button type="button" onClick={reloadRemote} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Reload</button>
               <button type="button" onClick={persistence.saveAsCopy} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Save copy</button>
             </div>
           )}
@@ -379,13 +495,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
               icon={Columns2}
               active={splitInspectionActive}
               disabled={!selected}
-              onClick={() => {
-                if (!selected) return;
-                setSplitInspectionNodeId((current) => {
-                  if (current !== selected.id) setSplitPosition(DEFAULT_SPLIT_POSITION);
-                  return current === selected.id ? null : selected.id;
-                });
-              }}
+              onClick={toggleSplitInspection}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -424,17 +534,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
           background={canvasStyle.background}
           selectedNodeId={editor.present.selectedNodeId}
           onSelect={selectStudioNode}
-          onTransform={(id, transform) => setEditor((current) => transformNode(current, id, transform))}
+          onTransform={transformGarment}
           onDropItem={(itemId, position) => {
             const item = wardrobe.find((candidate) => candidate.id === itemId);
             if (item) addItem(item, position);
           }}
-          splitInspection={selected ? {
-            active: splitInspectionActive,
-            position: splitPosition,
-            selectedLabel: selected.item.title,
-            onPositionChange: setSplitPosition,
-          } : undefined}
+          splitInspection={splitInspection}
         />
 
         {/* Always present so selecting a garment does not shift the canvas under an active drag. */}
@@ -480,9 +585,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
         </aside>
       </div>
 
-      {analysis && <section aria-label="Outfit analysis" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#ded8cd] bg-white p-4 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8b8174]">Deterministic analysis</p><p className="mt-1 text-sm font-bold">{analysis.hardValid ? "Physically compatible" : "Creative look · compatibility warnings"} <span className="text-[#1f6b55]">{Math.round(analysis.scores.total * 100)}%</span></p></div><div className="flex gap-2">{analysis.tags.map((tag) => <span key={tag} className="rounded-full bg-[#f1ede6] px-2.5 py-1 text-[10px] font-semibold">{tag}</span>)}</div></div><p className="mt-2 text-xs text-[#675f55]">{analysis.explanation}</p>{analysis.issues.length > 0 && <ul className="mt-3 space-y-1 text-xs text-[#8d5145]">{analysis.issues.map((issue) => <li key={issue.code}>• {issue.message}</li>)}</ul>}<div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">{Object.entries(analysis.scores).filter(([key]) => key !== "total").map(([key, value]) => <div key={key} className="rounded-lg bg-[#f8f6f1] px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#91877a]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div></section>}
-      {critique && <section aria-label="Gemini visual critique" className="mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[1600px] rounded-2xl border border-[#d9cce7] bg-[#faf7fd] p-4 sm:px-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#725d8a]">Gemini visual critique</p><p className="mt-1 text-sm font-bold">{critique.summary}</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(critique.visualScores).map(([key,value]) => <div key={key} className="rounded-lg bg-white px-2 py-1.5 text-center"><p className="text-[8px] uppercase text-[#83738f]">{key}</p><p className="text-xs font-bold">{Math.round(value * 100)}%</p></div>)}</div>{critique.strengths.length > 0 && <p className="mt-3 text-xs text-[#5d4c6d]">{critique.strengths.join(" · ")}</p>}{critique.issues.map((issue) => <p key={issue.code} className="mt-1 text-xs text-[#8d5145]">• {issue.message}</p>)}{critique.suggestions.map((suggestion) => <p key={suggestion.role} className="mt-1 text-xs text-[#5d4c6d]">Try improving the {suggestion.role}: {suggestion.reason}</p>)}</section>}
-      {critiqueWarning && !critique && <p className="mx-auto mb-3 max-w-[1600px] px-4 text-xs text-[#75684d]">{critiqueWarning}</p>}
+      {results}
       <WardrobeDock
         items={wardrobe}
         loading={wardrobeLoading}
@@ -492,30 +595,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
         onAdd={(item) => addItem(item)}
       />
 
-      <StudioTemplateChooser
-        activeTemplateId={persistence.document?.templateId ?? "blank"}
-        open={templateChooserOpen}
-        onApply={(templateId) => {
-          persistence.applyTemplate(templateId);
-          showToast("Layout template applied.");
-        }}
-        onClose={() => setTemplateChooserOpen(false)}
-      />
-
-      {active && selected && selected.id === replacingNodeId && (
-        <ReplacementPanel
-          nodes={editor.present.nodes}
-          target={selected}
-          localWardrobe={isGuest ? userItems : null}
-          onPick={(item) => replaceSelected(selected, item)}
-          onClose={closeReplacement}
-        />
-      )}
-
-      {/* The live region outlives each message; one inserted together with its text is often not announced. */}
-      <div role="status" className="pointer-events-none fixed bottom-40 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 text-center">
-        {toast && <p className="rounded-full bg-[#292621] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">{toast}</p>}
-      </div>
+      {overlays}
     </main>
   );
 });

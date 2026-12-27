@@ -6,6 +6,7 @@ import {
   bringForward,
   createEditorState,
   deleteSelected,
+  moveNodeToIndex,
   redo,
   replaceGarment,
   sendBackward,
@@ -80,6 +81,20 @@ test("normalizes visual order when sending nodes backward and forward", () => {
     ["bottom-jeans", 1],
   ]);
   assert.equal(state.present.nodes.find((node) => node.id === bottomId)?.zIndex, 1);
+});
+
+test("moves a layer several places as one undo step", () => {
+  const shoes: Item = { ...bottom, id: "shoe-loafers", slot: "shoe", category: "shoe" };
+  let state = addGarment(addGarment(addGarment(createEditorState(), top), bottom), shoes);
+  const order = () => state.present.nodes.map((node) => [node.item.id, node.zIndex]);
+  const topId = state.present.nodes[0]!.id;
+
+  state = moveNodeToIndex(state, topId, 9);
+  assert.deepEqual(order(), [["bottom-jeans", 0], ["shoe-loafers", 1], ["top-shirt", 2]]);
+  assert.equal(moveNodeToIndex(state, topId, 2), state);
+
+  state = undo(state);
+  assert.deepEqual(order(), [["top-shirt", 0], ["bottom-jeans", 1], ["shoe-loafers", 2]]);
 });
 
 test("deletes the selected garment and can undo the deletion", () => {

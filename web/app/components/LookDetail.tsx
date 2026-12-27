@@ -1,4 +1,6 @@
 "use client";
+
+import { useEffect } from "react";
 import type { Item } from "@/lib/recommend";
 import type { SavedLook } from "./Lookbook";
 
@@ -7,10 +9,16 @@ export type DetailLook = { image: string; items: Item[]; label?: string; origin?
 // Lookbook detail (inspired by the "LOOK.N" cards): the hero render + every
 // piece it's wearing, labeled by slot.
 export default function LookDetail({ look, onClose }: { look: DetailLook; onClose: () => void }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-lg text-[#8A8480] hover:text-[#1A1A1A]">×</button>
+    <div role="dialog" aria-modal="true" aria-label={look.label ?? "The Look"} className="touch-targets fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div className="relative max-h-[92vh] max-md:max-h-full w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 max-md:right-2 max-md:top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-lg text-[#8A8480] hover:text-[#1A1A1A]">×</button>
         <h3 className="mb-5 text-center text-xs font-semibold uppercase tracking-[0.3em] text-[#8A8480]">{look.label ?? "The Look"}</h3>
         <div className="grid gap-6 sm:grid-cols-[minmax(0,300px)_1fr]">
           <div className="mx-auto w-full overflow-hidden rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]" style={look.origin === "manual" && look.image ? undefined : { aspectRatio: "9 / 16" }}>

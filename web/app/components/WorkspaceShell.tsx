@@ -13,6 +13,8 @@ import WardrobeGapsPanel from "./gaps/WardrobeGapsPanel";
 import ShareLookDialog from "./share/ShareLookDialog";
 import OutfitStudio, { type OutfitStudioHandle } from "./studio/OutfitStudio";
 import TopBar, { type ProductMode } from "./TopBar";
+import { useBackDismiss } from "../hooks/useBackDismiss";
+import { useIsPhone } from "../hooks/useIsPhone";
 import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useWardrobeFeed } from "../hooks/useWardrobeFeed";
@@ -36,11 +38,13 @@ function toSavedLook(look: SavedLookFeedItem, byId: Map<string, Item>): SavedLoo
 
 export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item[]; initialMode: ProductMode }) {
   const { user } = useAuth();
+  const isPhone = useIsPhone();
   const sounds = useSoundEffects();
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const savedLooksFeed = useSavedLooksFeed(user?.id);
   const fittingRef = useRef<FittingRoomHandle>(null);
   const studioRef = useRef<OutfitStudioHandle>(null);
+  const studioOpenerRef = useRef<Element | null>(null);
   const [mode, setMode] = useState<ProductMode>(initialMode);
   const [lookbookOpen, setLookbookOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -93,17 +97,30 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
     }
   }, []);
 
+  const closeStudio = useCallback(() => {
+    setStudioSeed(null);
+    if (studioOpenerRef.current instanceof HTMLElement) studioOpenerRef.current.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
     if (!studioSeed) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setStudioSeed(null); };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") closeStudio(); };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [studioSeed]);
+  }, [closeStudio, studioSeed]);
+
+  // On phones these fill the screen like a page, so Back is expected to leave them.
+  useBackDismiss(isPhone && studioSeed !== null, closeStudio);
+  useBackDismiss(isPhone && lookbookOpen, () => setLookbookOpen(false));
+  useBackDismiss(isPhone && detailLook !== null, () => setDetailLook(null));
+  useBackDismiss(isPhone && sharingLook !== null, () => setSharingLook(null));
+  useBackDismiss(isPhone && openTool !== null, () => setOpenTool(null));
+  useBackDismiss(isPhone && accountOpen, () => setAccountOpen(false));
 
   const updateFittingExport = useCallback((available: boolean, busy: boolean) => {
     setFittingExport((current) => current.available === available && current.busy === busy ? current : { available, busy });
@@ -113,6 +130,8 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   }, []);
 
   const openLookInStudio = useCallback((look: Pick<Look, "items" | "roles" | "stylistTitle" | "formula">) => {
+    // Read before the dialog renders: its Close button takes the focus as it mounts.
+    studioOpenerRef.current = document.activeElement;
     setLookbookOpen(false);
     setStudioSeed({
       items: look.items,
@@ -122,6 +141,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   }, []);
 
   const openSavedLookInStudio = useCallback((look: SavedLook) => {
+    studioOpenerRef.current = null;
     setLookbookOpen(false);
     setStudioSeed({
       items: look.items,
@@ -161,7 +181,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const activeExport = mode === "studio" ? studioExport : fittingExport;
 
   return (
-    <div className="min-h-screen bg-[#F7F5F0]">
+    <div className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden">
       <TopBar
         mode={mode}
         onModeChange={(next) => changeMode(next)}
@@ -182,7 +202,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
         onExport={() => void (mode === "studio" ? studioRef.current?.exportWebP() : fittingRef.current?.exportWebP())}
       />
 
-      <section hidden={mode !== "fitting"} aria-hidden={mode !== "fitting"}>
+      <section hidden={mode !== "fitting"} aria-hidden={mode !== "fitting"} className="max-md:min-h-0 max-md:flex-1">
         <FittingRoom
           ref={fittingRef}
           catalog={catalog}
@@ -194,7 +214,7 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
           onShareLook={setSharingLook}
         />
       </section>
-      <section hidden={mode !== "studio"} aria-hidden={mode !== "studio"}>
+      <section hidden={mode !== "studio"} aria-hidden={mode !== "studio"} className="max-md:min-h-0 max-md:flex-1">
         <OutfitStudio ref={studioRef} catalog={catalog} active={mode === "studio"} onExportAvailabilityChange={updateStudioExport} />
       </section>
 
@@ -219,13 +239,15 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
       {accountOpen && <AuthDialog open onClose={() => setAccountOpen(false)} />}
 
       {studioSeed && (
-        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
-          <div className="mx-auto min-h-[calc(100vh-1rem)] max-w-[1600px] overflow-hidden rounded-[28px] border border-white/20 bg-[#efebe4] shadow-2xl sm:min-h-[calc(100vh-2.5rem)]">
-            <div className="sticky top-0 z-[95] flex items-center justify-between border-b border-[#ded8cd] bg-[#faf8f4]/95 px-5 py-3 backdrop-blur-xl">
-              <div><h2 id="studio-modal-title" className="text-sm font-bold text-[#28241f]">Edit in Outfit Studio</h2><p className="text-[11px] text-[#81786d]">Seeded with the exact selected pieces and wearing roles.</p></div>
-              <button type="button" autoFocus onClick={() => setStudioSeed(null)} className="rounded-xl border border-[#d9d2c7] bg-white px-3 py-2 text-xs font-bold text-[#3f3932]">Close Studio</button>
+        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/60 p-5 backdrop-blur-sm md:pl-[max(1.25rem,env(safe-area-inset-left))] md:pr-[max(1.25rem,env(safe-area-inset-right))] max-md:overflow-hidden max-md:p-0 max-md:backdrop-blur-none" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title">
+          <div className="mx-auto min-h-[calc(100vh-2.5rem)] max-w-[1600px] overflow-hidden rounded-[28px] border border-white/20 bg-[#efebe4] shadow-2xl max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:rounded-none max-md:border-0">
+            <div className="sticky top-0 z-[95] flex shrink-0 items-center justify-between border-b border-[#ded8cd] bg-[#faf8f4]/95 px-5 py-3 backdrop-blur-xl max-md:px-4 max-md:pb-1 max-md:pt-[calc(0.25rem+env(safe-area-inset-top))] max-md:backdrop-blur-none">
+              <div><h2 id="studio-modal-title" className="text-sm font-bold text-[#28241f]">Edit in Outfit Studio</h2><p className="text-[11px] text-[#81786d] max-md:hidden">Seeded with the exact selected pieces and wearing roles.</p></div>
+              <button type="button" autoFocus onClick={closeStudio} className="rounded-xl border border-[#d9d2c7] bg-white px-3 py-2 text-xs font-bold text-[#3f3932] max-md:h-11">Close Studio</button>
             </div>
-            <OutfitStudio key={studioSeed.items.map((item) => item.id).join(":")} catalog={catalog} initialLook={studioSeed} />
+            <div className="max-md:min-h-0 max-md:flex-1">
+              <OutfitStudio key={studioSeed.items.map((item) => item.id).join(":")} catalog={catalog} initialLook={studioSeed} />
+            </div>
           </div>
         </div>
       )}

@@ -4,6 +4,8 @@ import ChatMessage, { type Message } from "./ChatMessage";
 import type { Item, WeatherContext } from "@/lib/recommend";
 
 type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   /** The user's own wardrobe items (falls back to catalogItems if empty). */
   userItems: Item[];
   catalogItems?: Item[];
@@ -39,13 +41,13 @@ function slim(item: Item): Omit<Item, "image"> & { image: string } {
   return { ...item, image: "" };
 }
 
-export default function ChatDrawer({ userItems, catalogItems = [], userWeather, onEquip }: Props) {
-  const [open, setOpen] = useState(false);
+export default function ChatDrawer({ open, onOpenChange: setOpen, userItems, catalogItems = [], userWeather, onEquip }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [hasNewLook, setHasNewLook] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const activeWardrobe = userItems.length >= 2 ? userItems : [...userItems, ...catalogItems];
 
@@ -58,12 +60,26 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    const timer = setTimeout(() => {
+      // On a phone, focusing the input would open the keyboard over the suggestions.
+      const target = window.matchMedia("(width < 768px)").matches ? drawerRef.current : inputRef.current;
+      target?.focus();
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      // The closed drawer is inert, so focus would otherwise fall back to the page.
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
   }, [open]);
 
   function openDrawer() {
     setOpen(true);
     setHasNewLook(false);
-    setTimeout(() => inputRef.current?.focus(), 150);
   }
 
   async function send(raw?: string) {
@@ -143,7 +159,7 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
         type="button"
         onClick={openDrawer}
         aria-label="Open style assistant"
-        className="fixed bottom-6 left-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1A1A1A] text-white shadow-xl transition hover:bg-[#333] active:scale-95"
+        className="fixed bottom-6 left-[calc(1.5rem+env(safe-area-inset-left))] z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1A1A1A] text-white shadow-xl transition hover:bg-[#333] active:scale-95 max-md:hidden"
       >
         <span className="text-xl">✦</span>
         {hasNewLook && (
@@ -156,11 +172,13 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
 
       {/* Drawer */}
       <aside
+        ref={drawerRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Style assistant"
         inert={!open}
-        className={`fixed bottom-0 left-0 z-50 flex h-[85vh] w-full max-w-sm flex-col rounded-t-3xl bg-white shadow-2xl transition-transform duration-300 sm:bottom-4 sm:left-4 sm:rounded-3xl ${open ? "translate-y-0" : "translate-y-[110%]"}`}
+        className={`fixed bottom-0 left-0 z-50 flex h-[85vh] w-full max-w-sm flex-col rounded-t-3xl bg-white pl-[env(safe-area-inset-left)] shadow-2xl outline-none transition-transform duration-300 max-md:h-[92dvh] max-md:max-w-none max-md:motion-reduce:transition-none sm:bottom-4 sm:left-4 sm:rounded-3xl ${open ? "translate-y-0" : "translate-y-[110%]"}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E8E3DB] px-5 py-4">
@@ -176,15 +194,15 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
               <button
                 type="button"
                 onClick={() => setMessages([])}
-                className="rounded-full px-2 py-1 text-[10px] font-semibold text-[#8A8480] transition hover:text-[#1A1A1A]"
+                className="rounded-full px-2 py-1 text-[10px] font-semibold text-[#8A8480] transition hover:text-[#1A1A1A] max-md:h-11 max-md:px-3 max-md:text-xs max-md:text-[#6B645C]"
               >New chat</button>
             )}
-            <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F5F0] text-[#8A8480] transition hover:text-[#1A1A1A]">×</button>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="flex h-8 w-8 max-md:h-11 max-md:w-11 items-center justify-center rounded-full bg-[#F7F5F0] text-[#8A8480] transition hover:text-[#1A1A1A]">×</button>
           </div>
         </div>
 
         {/* Messages */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
           {messages.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <span className="text-4xl">✦</span>
@@ -204,7 +222,7 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
                     key={s}
                     onClick={() => void send(s)}
                     disabled={loading}
-                    className="rounded-xl border border-[#E8E3DB] px-3 py-2 text-left text-xs text-[#8A8480] transition hover:border-[#C4A882] hover:text-[#1A1A1A] disabled:opacity-40"
+                    className="rounded-xl border border-[#E8E3DB] px-3 py-2 text-left text-xs text-[#8A8480] max-md:min-h-11 max-md:text-[13px] max-md:text-[#5F574D] transition hover:border-[#C4A882] hover:text-[#1A1A1A] disabled:opacity-40"
                   >
                     {s}
                   </button>
@@ -230,17 +248,19 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
         </div>
 
         {/* Input */}
-        <div className="border-t border-[#E8E3DB] px-4 py-3">
-          <div className="flex items-end gap-2 rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0] px-3 py-2 transition focus-within:border-[#1A1A1A]">
+        <div className="border-t border-[#E8E3DB] px-4 py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="flex items-end gap-2 rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0] px-3 py-2 transition focus-within:border-[#1A1A1A] max-md:py-1.5 max-md:pr-1.5">
             <textarea
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKey}
+              aria-label="Message"
+              enterKeyHint="send"
               placeholder="Where are you going and when?"
               rows={1}
               maxLength={1000}
-              className="flex-1 resize-none bg-transparent text-sm text-[#1A1A1A] placeholder-[#8A8480] outline-none"
+              className="flex-1 resize-none bg-transparent text-sm text-[#1A1A1A] placeholder-[#8A8480] outline-none max-md:py-2.5 max-md:text-base"
               style={{ maxHeight: "96px" }}
             />
             <button
@@ -248,12 +268,12 @@ export default function ChatDrawer({ userItems, catalogItems = [], userWeather, 
               onClick={() => void send()}
               disabled={!input.trim() || loading}
               aria-label="Send"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1A1A1A] text-white transition active:scale-95 disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1A1A1A] text-white transition active:scale-95 disabled:opacity-40 max-md:h-11 max-md:w-11"
             >
               →
             </button>
           </div>
-          <p className="mt-1.5 text-center text-[10px] text-[#C4A882]">Enter to send · Shift+Enter for new line</p>
+          <p className="mt-1.5 text-center text-[10px] text-[#C4A882] max-md:hidden">Enter to send · Shift+Enter for new line</p>
         </div>
       </aside>
     </>

@@ -45,6 +45,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+  /* Keeps the page clear of the notch in landscape. Zero unless the page sets viewport-fit=cover. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
 * { box-sizing: border-box; }
@@ -136,6 +138,32 @@ body {
 .tryon-generator__step--two { animation-delay: 1s; }
 .tryon-generator__step--three { animation-delay: 2s; }
 
+/* Phones keep the photo visible while it renders, under a light band sized to the frame. */
+.tryon-sweep {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40%;
+  background: linear-gradient(180deg, transparent, rgb(255 250 240 / .55), transparent);
+  animation: tryon-sweep 2.2s ease-in-out infinite;
+}
+
+/*
+ * Dialogs shared with desktop keep their compact controls there and get 44px targets on phones.
+ * Unlayered on purpose, so it beats the size utilities on each control. 16px text stops iOS Safari
+ * zooming the page when a field is focused.
+ */
+@media (width < 48rem) {
+  .touch-targets :where(button, a[download], select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .touch-targets :where(input, select, textarea) { font-size: 16px; }
+}
+
+@keyframes tryon-sweep {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(250%); }
+}
 @keyframes tryon-scan {
   0%, 8% { transform: translateY(0); opacity: 0; }
   18% { opacity: 1; }
@@ -164,5 +192,6 @@ body {
   .tryon-generator__scan,
   .tryon-generator__halo,
   .tryon-generator__progress span,
-  .tryon-generator__step { animation: none; }
+  .tryon-generator__step,
+  .tryon-sweep { animation: none; }
 }

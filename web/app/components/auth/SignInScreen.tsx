@@ -69,8 +69,8 @@ export default function SignInScreen({ mode, notice }: { mode: "sign-in" | "crea
         </div>
 
         <nav aria-label="Legal" className="flex gap-6 text-sm text-[#5F5954]">
-          <Link href="/terms" className="py-2 underline-offset-4 hover:underline">Terms</Link>
-          <Link href="/privacy" className="py-2 underline-offset-4 hover:underline">Privacy</Link>
+          <Link href="/terms" className="inline-flex min-h-11 min-w-11 items-center underline-offset-4 hover:underline">Terms</Link>
+          <Link href="/privacy" className="inline-flex min-h-11 min-w-11 items-center underline-offset-4 hover:underline">Privacy</Link>
         </nav>
       </div>
 

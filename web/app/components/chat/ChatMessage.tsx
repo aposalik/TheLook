@@ -101,7 +101,7 @@ export default function ChatMessage({ message, onWear }: Props) {
               <button
                 type="button"
                 onClick={() => onWear(items)}
-                className="w-full rounded-xl bg-[#1A1A1A] py-2 text-xs font-semibold text-white transition hover:bg-[#333] active:scale-95"
+                className="w-full rounded-xl bg-[#1A1A1A] py-2 max-md:min-h-11 text-xs font-semibold text-white transition hover:bg-[#333] active:scale-95"
               >
                 Wear this look →
               </button>

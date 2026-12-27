@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Switch from "./Switch";
 
 type Props = {
   open: boolean;
@@ -177,17 +178,18 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+      className="touch-targets fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="avatar-upload-title"
     >
       <div
-        className="relative w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl flex flex-col"
+        className="relative w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl flex flex-col max-md:max-h-full max-md:overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-semibold text-[#1A1A1A]">Upload Avatar Photo</h2>
+          <h2 id="avatar-upload-title" className="text-base font-semibold text-[#1A1A1A]">Upload Avatar Photo</h2>
           <button
             type="button"
             onClick={handleClose}
@@ -199,7 +201,7 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
         </div>
 
         {!rawPreview ? (
-          <label className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-8 text-center hover:bg-[#F3EADA] cursor-pointer transition">
+          <label className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-8 text-center hover:bg-[#F3EADA] cursor-pointer transition focus-within:ring-2 focus-within:ring-[#1A1A1A]">
             <div className="h-12 w-12 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-xl">
               ↑
             </div>
@@ -207,7 +209,7 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
               <p className="text-sm font-semibold text-[#1A1A1A]">Select 9:16 Photo</p>
               <p className="text-[11px] text-[#8A8480] mt-1">Full-body portrait works best</p>
             </div>
-            <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+            <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
           </label>
         ) : (
           <div className="space-y-4">
@@ -258,22 +260,7 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
                   {removeBg ? "Clean person cutout without borders" : "Keep original photo background"}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleToggleRemoveBg}
-                disabled={isProcessing}
-                className={`relative h-6 w-11 rounded-full transition-colors duration-200 focus:outline-none ${
-                  removeBg ? "bg-[#1A1A1A]" : "bg-[#E8E3DB]"
-                }`}
-                aria-pressed={removeBg}
-                aria-label="Toggle background removal"
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                    removeBg ? "translate-x-[22px]" : "translate-x-0.5"
-                  }`}
-                />
-              </button>
+              <Switch checked={removeBg} label="Remove background" disabled={isProcessing} onChange={handleToggleRemoveBg} />
             </div>
 
             {/* Action buttons */}

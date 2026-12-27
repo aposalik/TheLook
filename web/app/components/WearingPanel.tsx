@@ -2,28 +2,8 @@
 
 import { Check, MapPin, Plus, Trash2, X, Zap } from "lucide-react";
 import type { OutfitFeedbackSignal } from "@/lib/outfit-feedback";
-import { isClosedOuterOrMid, type Item, type Look, type StylePreferences } from "@/lib/recommend";
-
-function lookQualityBadge(look: Look): { label: string; tone: string } {
-  if (look.stylistVerdict === "reject" || look.score < 0.58) {
-    return { label: "Needs review", tone: "text-amber-700 bg-amber-50 border-amber-200" };
-  }
-  if (look.stylistVerdict === "strong") {
-    return { label: "Strong match", tone: "text-emerald-700 bg-emerald-50 border-emerald-200" };
-  }
-  if (look.selectionMode === "safe") {
-    return { label: "Safe choice", tone: "text-[#735F43] bg-[#FBF8F1] border-[#D9C6A8]" };
-  }
-  if (look.selectionMode === "expressive") {
-    return { label: "Expressive", tone: "text-[#735F43] bg-[#FBF8F1] border-[#D9C6A8]" };
-  }
-  return { label: "Balanced", tone: "text-[#735F43] bg-[#FBF8F1] border-[#D9C6A8]" };
-}
-
-function formatArchetype(archetype?: string): string {
-  if (!archetype) return "";
-  return archetype.replace(/-/g, " ");
-}
+import { STYLE_CHOICES, closedLayerIn, formatArchetype, isRenderable, lookQualityBadge, lookTitle, roleLabelFor, stylistSourceLabel, weatherRange } from "@/lib/look-labels";
+import type { Item, Look, StylePreferences } from "@/lib/recommend";
 
 type Props = {
   equipped: Item[];
@@ -120,44 +100,18 @@ export default function WearingPanel({
       )}
 
       <div className="grid grid-cols-3 gap-2 px-6 pt-4">
-        <label className="text-[10px] font-bold uppercase tracking-wide text-[#8A8480]">
-          Gender
-          <select
-            value={preferences.gender ?? "all"}
-            onChange={(e) => onPreferencesChange({ ...preferences, gender: e.target.value as StylePreferences["gender"] })}
-            className="mt-1 w-full rounded-xl border border-[#E8E3DB] bg-white px-2 py-2 text-xs font-medium normal-case tracking-normal text-[#1A1A1A] outline-none focus:border-[#C4A882]"
-          >
-            <option value="all">All</option>
-            <option value="men">Men</option>
-            <option value="women">Women</option>
-          </select>
-        </label>
-        <label className="text-[10px] font-bold uppercase tracking-wide text-[#8A8480]">
-          Occasion
-          <select
-            value={preferences.occasion ?? "any"}
-            onChange={(e) => onPreferencesChange({ ...preferences, occasion: e.target.value as StylePreferences["occasion"] })}
-            className="mt-1 w-full rounded-xl border border-[#E8E3DB] bg-white px-2 py-2 text-xs font-medium normal-case tracking-normal text-[#1A1A1A] outline-none focus:border-[#C4A882]"
-          >
-            <option value="any">Any</option>
-            <option value="casual">Casual</option>
-            <option value="work">Work</option>
-            <option value="evening">Evening</option>
-          </select>
-        </label>
-        <label className="text-[10px] font-bold uppercase tracking-wide text-[#8A8480]">
-          Styling goal
-          <select
-            value={preferences.goal ?? "balanced"}
-            onChange={(e) => onPreferencesChange({ ...preferences, goal: e.target.value as StylePreferences["goal"] })}
-            className="mt-1 w-full rounded-xl border border-[#E8E3DB] bg-white px-2 py-2 text-xs font-medium normal-case tracking-normal text-[#1A1A1A] outline-none focus:border-[#C4A882]"
-          >
-            <option value="balanced">Balanced</option>
-            <option value="define-waist">Waist</option>
-            <option value="vertical-line">Vertical</option>
-            <option value="shoulder-structure">Shoulder</option>
-          </select>
-        </label>
+        {STYLE_CHOICES.map(({ key, label, fallback, options }) => (
+          <label key={key} className="text-[10px] font-bold uppercase tracking-wide text-[#8A8480]">
+            {label}
+            <select
+              value={preferences[key] ?? fallback}
+              onChange={(e) => onPreferencesChange({ ...preferences, [key]: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-[#E8E3DB] bg-white px-2 py-2 text-xs font-medium normal-case tracking-normal text-[#1A1A1A] outline-none focus:border-[#C4A882]"
+            >
+              {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+        ))}
       </div>
 
       {preferences.weather && (
@@ -165,9 +119,7 @@ export default function WearingPanel({
           <span className="truncate font-medium">
             <MapPin aria-hidden="true" className="mr-1 inline h-3 w-3" /><span className="font-semibold text-[#1A1A1A]">{preferences.weather.location}</span>
             {" · "}
-            {typeof preferences.weather.tempCurrent === "number"
-              ? `${preferences.weather.tempCurrent}°C (${preferences.weather.tempMin}–${preferences.weather.tempMax}°C)`
-              : `${preferences.weather.tempMin}–${preferences.weather.tempMax}°C`}
+            {weatherRange(preferences.weather)}
             {", "}
             {preferences.weather.condition}
           </span>
@@ -218,7 +170,7 @@ export default function WearingPanel({
                         </span>
                       ))}
                     </div>
-                    <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {look.stylistTitle ?? (formatArchetype(look.archetype) || look.formula)}</p>
+                    <p className="truncate text-[11px] font-semibold text-[#1A1A1A]">{index + 1}. {lookTitle(look)}</p>
                     <p className="mt-0.5 text-[10px] font-medium text-[#8A8480] capitalize">{badge.label}</p>
                   </button>
                   <button type="button" onClick={() => onEditInStudio(look)} className="mt-2 w-full rounded-lg border border-[#C9B38F] bg-white px-2 py-1 text-[9px] font-bold text-[#5F4C34] hover:border-[#9B7A4A]">Edit in Studio</button>
@@ -241,24 +193,8 @@ export default function WearingPanel({
           </div>
         ) : (
           (() => {
-            const isRenderable = (item: Item) => !["shoe", "accessory"].includes(item.category ?? item.slot);
             const renderables = equipped.filter(isRenderable);
             const accents = equipped.filter((i) => !isRenderable(i));
-
-            const roleLabelFor = (item: Item): string => {
-              const lookIdx = currentLook?.items.findIndex((it) => it.id === item.id) ?? -1;
-              const role = lookIdx >= 0 ? currentLook?.roles[lookIdx] : undefined;
-              if (role === "base") return "innerwear";
-              if (role === "overshirt") return "mid-layer";
-              if (role === "outer") return "outerwear";
-              if (role === "top") return "top";
-              if (item.category === "upper" || item.slot === "top" || item.slot === "innerwear" || item.slot === "outerwear") {
-                if (item.layer === "mid") return "mid-layer";
-                if (item.layer === "outer") return "outerwear";
-                if (item.slot === "innerwear") return "innerwear";
-              }
-              return item.slot;
-            };
 
             const renderCard = (item: Item, isAccent: boolean) => (
               <div key={item.id} className="flex items-center gap-3 rounded-2xl border border-[#E8E3DB] bg-[#F7F5F0]/60 p-2.5 transition hover:border-[#C4A882]/40">
@@ -272,7 +208,7 @@ export default function WearingPanel({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-semibold text-[#1A1A1A] truncate">{item.title}</span>
-                    <span className="shrink-0 rounded bg-[#EDE5D8] px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-[#8A8480]">{roleLabelFor(item)}</span>
+                    <span className="shrink-0 rounded bg-[#EDE5D8] px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-[#8A8480]">{roleLabelFor(item, currentLook)}</span>
                     {item.gender && (
                       <span className="shrink-0 rounded bg-stone-100 px-1 py-0.5 text-[8px] font-medium text-[#735F43]">{item.gender === "men" ? "Men" : "Women"}</span>
                     )}
@@ -307,8 +243,7 @@ export default function WearingPanel({
                     </div>
                     {renderables.map((item) => renderCard(item, false))}
                     {(() => {
-                      const uppers = renderables.filter((i) => i.category === "upper" || i.slot === "innerwear" || i.slot === "top" || i.slot === "outerwear");
-                      const closedLayer = uppers.length >= 2 ? uppers.find((u) => (u.layer === "outer" || u.layer === "mid" || u.slot === "outerwear") && isClosedOuterOrMid(u)) : undefined;
+                      const closedLayer = closedLayerIn(renderables);
                       if (!closedLayer) return null;
                       return (
                         <p className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[10px] text-amber-800">
@@ -346,7 +281,7 @@ export default function WearingPanel({
                 </span>
                 {stylistSource && (
                   <span className="rounded-full border border-[#D9C6A8] bg-white px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#9B7A4A]">
-                    {stylistSource === "gemini" ? "Gemini stylist" : stylistWarning ? "Deterministic fallback" : "Outfit engine"}
+                    {stylistSourceLabel(stylistSource, stylistWarning)}
                   </span>
                 )}
               </div>
