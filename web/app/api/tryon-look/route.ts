@@ -152,7 +152,6 @@ export async function POST(req: NextRequest) {
       ipHash,
       avatarId,
       items.map((i) => ({ id: i.id, slot: i.slot })),
-      auth.user!.email,
     );
     if (!quota.ok) {
       if (quota.reason === "cached" && quota.cachedPath) {
