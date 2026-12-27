@@ -60,7 +60,7 @@ flowchart TB
     end
 
     subgraph Security["Zero-Trust Security & Quota Perimeter"]
-        AUTH["Supabase Auth (Email, Google)"]
+        AUTH["Supabase Auth (Google)"]
         QUOTA["Atomic Quota & Velocity Engine\n(Daily Caps, Fingerprint Cache, HMAC IP)"]
         STORAGE["Private Supabase Storage\n(avatars/ · wardrobe/ · renders/)"]
         POSTGRES["PostgreSQL with Strict RLS\n(Metadata, Ownership, Feedback History)"]
