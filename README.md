@@ -1,4 +1,4 @@
-# TheLook — Autonomous AI Wardrobe Stylist & Virtual Try-On Studio
+# TheLook — AI Wardrobe Stylist & Virtual Try-On Studio
 
 <div align="center">
 
