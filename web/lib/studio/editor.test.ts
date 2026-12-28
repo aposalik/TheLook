@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Item } from "../recommend";
 import {
+  MAX_STUDIO_NODES,
+  addEarlyGarments,
   addGarment,
   bringForward,
   createEditorState,
@@ -138,4 +140,32 @@ test("replacing is a no-op for a missing node or a garment already on the canvas
   assert.equal(replaceGarment(state, "gone", jacket), state);
   assert.equal(replaceGarment(state, id, bottom), state);
   assert.equal(replaceGarment(state, id, top), state);
+});
+
+test("garments added while an outfit was loading go on top of it and undo in one step", () => {
+  const outfit = createEditorState(addGarment(addGarment(createEditorState(), top), bottom).present.nodes);
+  const early = addGarment(addGarment(createEditorState(), jacket), { ...bottom, id: "skirt" }).present;
+  const opened = addEarlyGarments(outfit, early);
+
+  assert.deepEqual(opened.present.nodes.map((node) => [node.item.id, node.zIndex]), [
+    ["top-shirt", 0],
+    ["bottom-jeans", 1],
+    ["jacket", 2],
+    ["skirt", 3],
+  ]);
+  assert.equal(opened.present.selectedNodeId, early.selectedNodeId);
+  assert.deepEqual(undo(opened).present, outfit.present);
+});
+
+test("early garments keep to the limit, and an outfit without any opens unchanged", () => {
+  const filled = (count: number) => Array.from({ length: count }).reduce<ReturnType<typeof createEditorState>>(
+    (state) => addGarment(state, top), createEditorState(),
+  );
+  const early = addGarment(filled(1), jacket).present;
+  const almostFull = createEditorState(filled(MAX_STUDIO_NODES - 1).present.nodes);
+  const full = createEditorState(filled(MAX_STUDIO_NODES).present.nodes);
+
+  assert.equal(addEarlyGarments(almostFull, early).present.nodes.length, MAX_STUDIO_NODES);
+  assert.equal(addEarlyGarments(full, early), full);
+  assert.equal(addEarlyGarments(almostFull, createEditorState().present), almostFull);
 });

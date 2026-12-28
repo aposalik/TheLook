@@ -20,7 +20,7 @@ import {
   studioContentKey,
   studioVersion,
 } from "@/lib/studio/drafts";
-import type { StudioEditorState } from "@/lib/studio/editor";
+import { addEarlyGarments, type StudioEditorState } from "@/lib/studio/editor";
 import { applyStudioTemplate, getStudioTemplate, type StudioTemplate } from "@/lib/studio/templates";
 import { manualLookCacheItem } from "@/lib/studio/manual-look-cache";
 import { updateSavedLooksFeed } from "./useSavedLooksFeed";
@@ -33,8 +33,15 @@ type ManualLookResponse = {
   previewUploaded: boolean;
 };
 
+type CloudOutfits = {
+  documents: OutfitStudioDocument[];
+  lookLinks: Array<{ id: string; outfitDocumentId: string }>;
+};
+
+const LIST_LIMIT_MS = 10_000;
 const DRAFT_LIMIT_MS = 30_000;
 const LOOK_LIMIT_MS = 60_000;
+const NO_ANSWER = "TheLook did not answer. Check your connection and try again.";
 
 export type StudioLookSeed = {
   items: Item[];
@@ -72,6 +79,22 @@ async function responseError(response: Response): Promise<string> {
   } catch {
     return `Request failed (${response.status}).`;
   }
+}
+
+/** A connection that goes quiet reports no error, so the wait ends after `limitMs`. */
+async function fetchInTime(path: string, limitMs: number, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { cache: "no-store", ...init, signal: AbortSignal.timeout(limitMs) });
+  } catch {
+    throw new Error(NO_ANSWER);
+  }
+}
+
+async function listCloudOutfits(limitMs: number): Promise<CloudOutfits> {
+  const response = await fetchInTime("/api/studio/documents", limitMs);
+  if (!response.ok) throw new Error(await responseError(response));
+  const body = await response.json() as { documents?: unknown[]; lookLinks?: CloudOutfits["lookLinks"] };
+  return { documents: (body.documents ?? []).map(parseStudioDocument), lookLinks: body.lookLinks ?? [] };
 }
 
 export function useStudioPersistence({
@@ -135,26 +158,20 @@ export function useStudioPersistence({
 
     void (async () => {
       const drafts = await listStudioDrafts(userId).catch(() => []);
-      let cloudDocuments: OutfitStudioDocument[] = [];
-      let manualLooks: Array<{ id: string; outfitDocumentId: string }> = [];
-
-      if (isVerifiedAccount) {
-        try {
-          const documentsResponse = await fetch("/api/studio/documents", { cache: "no-store" });
-          if (documentsResponse.ok) {
-            const body = await documentsResponse.json() as {
-              documents?: unknown[];
-              lookLinks?: Array<{ id: string; outfitDocumentId: string }>;
-            };
-            cloudDocuments = (body.documents ?? []).map(parseStudioDocument);
-            manualLooks = body.lookLinks ?? [];
-          }
-        } catch {
-          // IndexedDB remains canonical while offline.
+      let cloud: CloudOutfits | null = null;
+      // Drafts on this device open without the cloud. With none, opening an empty outfit would look like lost work.
+      const tries = drafts.length || initialLook?.items.length ? 1 : 3;
+      for (let attempt = 0; isVerifiedAccount && active && !cloud && attempt < tries; attempt += 1) {
+        if (attempt) {
+          setMessage("Still looking for your outfits…");
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
+        // Each try waits twice as long, for a connection that is slow and not stuck.
+        cloud = await listCloudOutfits(LIST_LIMIT_MS * 2 ** attempt).catch(() => null);
       }
 
       if (!active) return;
+      const cloudDocuments = cloud?.documents ?? [];
       const merged = mergeStudioDocuments(drafts, cloudDocuments);
       const requestedId = new URLSearchParams(window.location.search).get("document");
       const seeded = initialLook?.items.length
@@ -172,14 +189,17 @@ export function useStudioPersistence({
       const cloudVersion = cloudDocuments.find((entry) => entry.id === selected.id);
       cloudKeysRef.current = new Map(cloudDocuments.map((entry) => [entry.id, studioContentKey(entry)]));
       lookLinksRef.current = new Map(
-        manualLooks.map((look) => [look.outfitDocumentId, look.id]),
+        cloud?.lookLinks.map((look) => [look.outfitDocumentId, look.id]),
       );
       const linkedLook = lookLinksRef.current.get(selected.id) ?? null;
 
       setDocuments(replaceDocument(merged, selected));
       documentRef.current = selected;
       setDocument(selected);
-      setEditor(documentToEditorState(selected, itemsRef.current));
+      const opened = documentToEditorState(selected, itemsRef.current);
+      // The wardrobe already works while the first outfit loads, so garments may be waiting on the canvas.
+      const isFirst = bootstrappedOwnerRef.current === null;
+      setEditor((current) => isFirst ? addEarlyGarments(opened, current.present) : opened);
       lookIdRef.current = linkedLook;
       setLookId(linkedLook);
       setSyncState(isVerifiedAccount ? (cloudVersion ? "saved" : "unsaved") : "local");
@@ -229,7 +249,7 @@ export function useStudioPersistence({
       if (response.ok) return await response.json() as T;
     } catch {
       report(sent.id, "offline", "Not in the cloud yet · saved on this device");
-      throw new Error("TheLook did not answer. Check your connection and try again.");
+      throw new Error(NO_ANSWER);
     }
     const error = await responseError(response);
     if (response.status === 409) report(sent.id, "conflict", "Another tab saved a newer version");
@@ -401,7 +421,7 @@ export function useStudioPersistence({
   const reloadRemote = useCallback(async () => {
     const current = documentRef.current;
     if (!current || !isVerifiedAccount || current.revision === 0) return;
-    const response = await fetch(`/api/studio/documents/${current.id}`, { cache: "no-store" });
+    const response = await fetchInTime(`/api/studio/documents/${current.id}`, DRAFT_LIMIT_MS);
     if (!response.ok) throw new Error(await responseError(response));
     const body = await response.json() as { document: unknown };
     const remote = parseStudioDocument(body.document);
@@ -478,8 +498,9 @@ export function useStudioPersistence({
     if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
     await inTurn(current, async ({ id, revision }) => {
       if (revision === 0 || !isVerifiedAccount) return;
-      const response = await fetch(`/api/studio/documents/${id}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(await responseError(response));
+      const response = await fetchInTime(`/api/studio/documents/${id}`, DRAFT_LIMIT_MS, { method: "DELETE" });
+      // Not found: an earlier try got through, but its answer did not.
+      if (!response.ok && response.status !== 404) throw new Error(await responseError(response));
     });
     // Without its content here, leaving the outfit cannot save it again.
     latestRef.current.delete(current.id);
