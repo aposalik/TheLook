@@ -41,6 +41,7 @@ import {
   weatherRange,
 } from "@/lib/look-labels";
 import type { OutfitFeedbackSignal } from "@/lib/outfit-feedback";
+import { sameOutfit } from "@/lib/outfit-history";
 import type { Item, Look, StylePreferences } from "@/lib/recommend";
 import { adjacentGarment, primaryCategoryLabel } from "@/lib/wardrobe-groups";
 import type { RowKey } from "./AddItemModal";
@@ -239,7 +240,7 @@ function StylePanel({
             {isGenerating
               ? [0, 1, 2].map((index) => <li key={index} aria-hidden="true" className="h-39 w-[62%] max-w-60 shrink-0 animate-pulse rounded-2xl bg-[#F1ECE3] motion-reduce:animate-none" />)
               : recommendedLooks.map((look) => {
-                const selected = currentLook === look;
+                const selected = currentLook !== null && sameOutfit(currentLook.items, look.items);
                 return (
                   <li key={look.items.map((item) => item.id).join("-")} className={`w-[62%] max-w-60 shrink-0 snap-start rounded-2xl border p-2 ${selected ? "border-[#A88D67] bg-[#F4EDE3]" : "border-[#E8E3DB]"}`}>
                     <button type="button" aria-pressed={selected} disabled={busy} onClick={() => onSelectLook(look)} className="w-full touch-manipulation text-left disabled:opacity-45">

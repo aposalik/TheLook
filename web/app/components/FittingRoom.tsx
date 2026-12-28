@@ -13,7 +13,7 @@ import { useBackDismiss } from "../hooks/useBackDismiss";
 import { useIsPhone } from "../hooks/useIsPhone";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useAvatarFeed } from "../hooks/useAvatarFeed";
-import { peekWardrobeFeed, useWardrobeFeed } from "../hooks/useWardrobeFeed";
+import { useWardrobeFeed } from "../hooks/useWardrobeFeed";
 import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
@@ -30,6 +30,7 @@ import {
   type StylePreferences,
   type WeatherContext,
 } from "@/lib/recommend";
+import { lookWithListPictures, withListPictures } from "@/lib/item-pictures";
 import { postJson } from "@/lib/post-json";
 import type { AvatarFeedItem } from "@/lib/avatar-feed";
 import {
@@ -87,12 +88,6 @@ function stripLookImages(look: Look): Look {
   return { ...look, items: look.items.map(stripItemImages) };
 }
 
-function hydrateItemImage(item: Item, byId: Map<string, Item>): Item {
-  if (item.image) return item;
-  const existing = byId.get(item.id);
-  return existing?.image ? { ...item, image: existing.image } : item;
-}
-
 async function imageToWebPBlob(source: string): Promise<Blob> {
   const response = await fetch(source);
   if (!response.ok) throw new Error("The active fitting-room image could not be loaded.");
@@ -146,13 +141,12 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const prevUserIdRef = useRef<string | null>(null);
   const [outfit, setOutfit] = useState<OutfitHistory>(() => createOutfitHistory());
-  const equipped = outfit.present;
   const setEquipped = useCallback((next: Item[] | ((prev: Item[]) => Item[])) => {
     setOutfit((current) => recordOutfit(current, typeof next === "function" ? next(current.present) : next));
   }, []);
   const [activeItem, setActiveItem] = useState<Item | null>(null);
   const [currentLook, setCurrentLook] = useState<Look | null>(null);
-  const [recommendedLooks, setRecommendedLooks] = useState<Look[]>([]);
+  const [suggestedLooks, setSuggestedLooks] = useState<Look[]>([]);
   const [outfitFeedback, setOutfitFeedback] = useState<OutfitFeedbackEvent[]>([]);
   const [lockedItemIds, setLockedItemIds] = useState<string[]>([]);
   const [recentlyUsedItemIds, setRecentlyUsedItemIds] = useState<string[]>([]);
@@ -180,14 +174,16 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   const avatarFeed = useAvatarFeed(user?.id, !isGuest);
   const avatars = avatarFeed.items;
   const savedLooksFeed = useSavedLooksFeed(user?.id);
-  const savedLooks = useMemo<SavedLook[]>(() => {
-    const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
-    for (const item of userItems) hydrationItems.set(item.id, item);
-    return savedLooksFeed.looks.map((look) => ({
-      ...look,
-      items: (look.items ?? []).map((item) => hydrateItemImage(item, hydrationItems)),
-    }));
-  }, [catalog, savedLooksFeed.looks, userItems]);
+  const itemsById = useMemo(() => new Map([...catalog, ...userItems].map((item) => [item.id, item])), [catalog, userItems]);
+  const equipped = useMemo(() => withListPictures(outfit.present, itemsById), [itemsById, outfit.present]);
+  const recommendedLooks = useMemo(
+    () => suggestedLooks.map((look) => lookWithListPictures(look, itemsById)),
+    [itemsById, suggestedLooks],
+  );
+  const savedLooks = useMemo<SavedLook[]>(
+    () => savedLooksFeed.looks.map((look) => lookWithListPictures({ ...look, items: look.items ?? [] }, itemsById)),
+    [itemsById, savedLooksFeed.looks],
+  );
   const [preferences, setPreferences] = useState<StylePreferences>({ occasion: "any", goal: "balanced" });
   const [pendingGenerateAnchors, setPendingGenerateAnchors] = useState<string[] | null>(null);
   const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
@@ -217,8 +213,6 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   const loadFromDb = useCallback(async () => {
     if (!user) return;
     const supabase = createClient();
-    const hydrationItems = new Map<string, Item>(catalog.map((item) => [item.id, item]));
-    for (const item of peekWardrobeFeed(user.id)) hydrationItems.set(item.id, item);
 
     // Preferences
     try {
@@ -268,37 +262,25 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       setOutfit(createOutfitHistory());
       setActiveItem(null);
       setCurrentLook(null);
-      setRecommendedLooks([]);
+      setSuggestedLooks([]);
       setLockedItemIds([]);
     } else {
       // Restore suggestions, current look, and equipped outfit across tab switches and reloads
       try {
-        const byId = hydrationItems;
         const savedRecs = JSON.parse(localStorage.getItem(userKey(RECOMMENDED_KEY, user.id)) ?? "[]") as Look[];
-        if (savedRecs.length > 0) {
-          setRecommendedLooks(savedRecs.map((l) => ({
-            ...l,
-            items: l.items.map((i) => hydrateItemImage(i, byId)),
-          })));
-        }
+        if (savedRecs.length > 0) setSuggestedLooks(savedRecs);
         const savedLook = JSON.parse(localStorage.getItem(userKey(CURRENT_LOOK_KEY, user.id)) ?? "null") as Look | null;
-        if (savedLook) {
-          setCurrentLook({
-            ...savedLook,
-            items: savedLook.items.map((i) => hydrateItemImage(i, byId)),
-          });
-        }
+        if (savedLook) setCurrentLook(savedLook);
         const savedEquipped = JSON.parse(localStorage.getItem(userKey(EQUIPPED_KEY, user.id)) ?? "[]") as Item[];
         if (savedEquipped.length > 0) {
-          const hydrated = savedEquipped.map((i) => hydrateItemImage(i, byId));
-          setOutfit(createOutfitHistory(hydrated));
-          setActiveItem(hydrated[0] ?? null);
+          setOutfit(createOutfitHistory(savedEquipped));
+          setActiveItem(savedEquipped[0] ?? null);
         }
       } catch {
         // ignore
       }
     }
-  }, [user, catalog]);
+  }, [user]);
 
   useEffect(() => {
     // One-time cleanup of legacy or unversioned keys that may consume localStorage quota
@@ -760,8 +742,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
       const effectiveAnchorIds = Array.isArray(data.usedAnchorIds) ? data.usedAnchorIds : anchorIds;
       const releasedAnchorIds = Array.isArray(data.releasedAnchorIds) ? data.releasedAnchorIds : [];
-      const availableItems = new Map([...catalog, ...userItems].map((item) => [item.id, item]));
-      const releasedTitles = releasedAnchorIds.map((id) => availableItems.get(id)?.title).filter((title): title is string => Boolean(title));
+      const releasedTitles = releasedAnchorIds.map((id) => itemsById.get(id)?.title).filter((title): title is string => Boolean(title));
       const recoveryWarning = data.relaxed && releasedAnchorIds.length
         ? `Generated compatible outfits after releasing ${releasedTitles.length ? releasedTitles.join(", ") : `${releasedAnchorIds.length} conflicting selection${releasedAnchorIds.length === 1 ? "" : "s"}`}.`
         : null;
@@ -778,7 +759,6 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         // The outfits are already found, so without the stylist they are shown in our own order.
       }, 45_000).catch((): Styled => ({ warning: "The AI stylist was not available. These outfits are ranked by our own engine." }));
       if (styled.looks?.length) looks = styled.looks;
-      looks = looks.map((look) => ({ ...look, items: look.items.map((item) => hydrateItemImage(item, availableItems)) }));
       const source = styled.source === "gemini" ? "gemini" : "deterministic";
       setStylistSource(source);
       const combinedWarning = [recoveryWarning, styled.warning].filter(Boolean).join(" ");
@@ -786,7 +766,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
 
       const top = looks[0]!;
       const recs = looks.slice(0, 3);
-      setRecommendedLooks(recs);
+      setSuggestedLooks(recs);
       setCurrentLook(top);
       setEquipped(top.items);
       setRender(null);
@@ -841,7 +821,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   }
 
   function clearSuggestions() {
-    setRecommendedLooks([]);
+    setSuggestedLooks([]);
     setCurrentLook(null);
     setStylistSource(null);
     setStylistWarning(null);
@@ -856,7 +836,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     setEquipped([]);
     setActiveItem(null);
     setCurrentLook(null);
-    setRecommendedLooks([]);
+    setSuggestedLooks([]);
     setStylistSource(null);
     setStylistWarning(null);
     setRender(null);
@@ -970,7 +950,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   /** The rendered outfit on the stage as a Look, or null when nothing has been rendered. */
   function renderedLook(): SavedLookFeedItem | null {
     if (!render) return null;
-    const { image, items, path } = render;
+    const { image, path } = render;
+    const items = withListPictures(render.items, itemsById);
     // The stylist's title and roles only describe the outfit it suggested, not a later mix.
     const styled = currentLook && renderKey(null, currentLook.items) === renderKey(null, items) ? currentLook : null;
     return {
@@ -1093,7 +1074,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   }, [isExporting, onExportAvailabilityChange, render]);
 
   function openCurrentLook() {
-    if (render) setDetailLook({ image: render.image, items: render.items, label: "Your Look" });
+    if (render) setDetailLook({ image: render.image, items: withListPictures(render.items, itemsById), label: "Your Look" });
   }
   function cycleAvatar(dir: 1 | -1) {
     if (avatars.length < 2) return;
@@ -1371,7 +1352,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
       {accountOpen && <AuthDialog open onClose={() => setAccountOpen(false)} />}
       <BagDrawer
         open={bagOpen}
-        items={cart}
+        items={withListPictures(cart, itemsById)}
         onClose={() => setBagOpen(false)}
         onRemove={removeFromBag}
         onClear={() => setCart([])}

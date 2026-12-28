@@ -159,10 +159,6 @@ function renew(userId: string): void {
   if (error !== null || linksEndSoon(items.length, updatedAt)) void requestPage(userId, false, true);
 }
 
-export function peekWardrobeFeed(userId: string): Item[] {
-  return hydrate(userId).items;
-}
-
 export function updateWardrobeFeed(userId: string, updater: (items: Item[]) => Item[]): void {
   hydrate(userId);
   setState(userId, (state) => ({ ...state, items: updater(state.items) }), true);

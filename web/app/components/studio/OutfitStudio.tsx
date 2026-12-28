@@ -27,6 +27,7 @@ import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { canvasWithListPictures } from "@/lib/item-pictures";
 import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
 import {
@@ -108,7 +109,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
 }, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const isPhone = useIsPhone();
-  const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
+  const [savedEditor, setEditor] = useState<StudioEditorState>(() => createEditorState());
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
   const wardrobeLoading = wardrobeFeed.loading;
@@ -137,12 +138,18 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     return [...userItems, ...catalog.filter((item) => !userIds.has(item.id)).map((item) => ({ ...item, source: item.source ?? "catalog" as const }))];
   }, [catalog, userItems]);
 
+  // Only what is shown and exported gets the newest pictures: a new link is not an edit to save.
+  const editor = useMemo(
+    () => canvasWithListPictures(savedEditor, new Map(wardrobe.map((item) => [item.id, item]))),
+    [savedEditor, wardrobe],
+  );
+
   const persistence = useStudioPersistence({
     userId: user?.id ?? null,
     isVerifiedAccount,
     items: wardrobe,
     itemsLoading: wardrobeLoading,
-    editor,
+    editor: savedEditor,
     setEditor,
     initialLook,
   });
