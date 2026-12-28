@@ -4,7 +4,7 @@ import { deleteFromStorage, signedUrl, uploadToStorage } from "@/lib/storage";
 import { requirePermanentStudioUser } from "@/lib/studio/server-auth";
 import { analyzeManualLook } from "@/lib/studio/analysis";
 import { parseOwnedStudioDocument } from "@/lib/studio/server-document";
-import { recordLearningEvent } from "@/lib/studio/server-learning";
+import { noteLearningEvent } from "@/lib/studio/server-learning";
 import { saveManualStudioLook, StudioPersistenceError } from "@/lib/studio/server-persistence";
 import { studioApiError } from "@/lib/studio/server-response";
 import { normalizeStudioPreview, StudioPreviewError } from "@/lib/studio/preview";
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
       if (node.wearingRole === "shoe") return "shoes";
       return node.wearingRole;
     });
-    await recordLearningEvent(supabase, user.id, {
+    const learningRecorded = await noteLearningEvent(supabase, user.id, {
       id: body.lookId,
       type: "manual_saved",
       itemIds,
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
       hardValid: analysis.hardValid,
     });
     if (!analysis.hardValid) {
-      await recordLearningEvent(supabase, user.id, {
+      await noteLearningEvent(supabase, user.id, {
         id: savedDocument.id,
         type: "warning_accepted",
         itemIds,
@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
         title: savedDocument.title,
       },
       previewUploaded,
-      learningRecorded: true,
+      learningRecorded,
     });
   } catch (error) {
     return studioApiError(error);

@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dbInsertSavedLook } from "@/lib/db";
 import { signedUrls } from "@/lib/storage";
 import { validateOutfitCandidate, type Item } from "@/lib/recommend";
-import { recordLearningEvent } from "@/lib/studio/server-learning";
+import { noteLearningEvent } from "@/lib/studio/server-learning";
 import {
   findExactRenderPath,
   findMatchingRenderPath,
@@ -135,14 +135,14 @@ export async function POST(req: NextRequest) {
       ? body.roles
       : body.items.map((item) => item.slot);
     await dbInsertSavedLook(supabase, userId, { ...body, roles, renderPath });
-    await recordLearningEvent(supabase, userId, {
+    const learningRecorded = await noteLearningEvent(supabase, userId, {
       id: body.id,
       type: "worn",
       itemIds: body.items.map((item) => item.id),
       roles,
       hardValid: validateOutfitCandidate(body.formula, body.items, roles).valid,
     });
-    return NextResponse.json({ ok: true, renderPath, learningRecorded: true });
+    return NextResponse.json({ ok: true, renderPath, learningRecorded });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }

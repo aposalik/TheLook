@@ -41,8 +41,12 @@ export async function recordLearningEvent(
     createdAt?: number;
   },
 ): Promise<LearningEvent> {
+  // A garment can be on the canvas twice. It counts once, in the role it has first.
+  const isFirst = (_: string, index: number) => !input.itemIds.slice(0, index).includes(input.itemIds[index]!);
   const [event] = normalizeLearningEvents([{
     ...input,
+    itemIds: input.itemIds.filter(isFirst),
+    roles: input.roles.filter(isFirst),
     id: input.id ?? randomUUID(),
     createdAt: input.createdAt ?? Date.now(),
   }]);
@@ -59,4 +63,15 @@ export async function recordLearningEvent(
   }, { onConflict: "id", ignoreDuplicates: true });
   if (error) throw new Error(`recordLearningEvent: ${error.message}`);
   return event;
+}
+
+/** For events on the side: a finished save or delete must not answer with an error because its event was refused. */
+export async function noteLearningEvent(...input: Parameters<typeof recordLearningEvent>): Promise<boolean> {
+  try {
+    await recordLearningEvent(...input);
+    return true;
+  } catch (error) {
+    console.error("[learning] event not stored:", error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }

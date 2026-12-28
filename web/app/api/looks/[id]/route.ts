@@ -4,7 +4,7 @@ import { dbDeleteSavedLook } from "@/lib/db";
 import { discardSharedImages, sharedImagePaths } from "@/lib/look-share-server";
 import { deleteFromStorage } from "@/lib/storage";
 import { validateOutfitCandidate, type Item } from "@/lib/recommend";
-import { recordLearningEvent } from "@/lib/studio/server-learning";
+import { noteLearningEvent } from "@/lib/studio/server-learning";
 
 const EARLY_DELETE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,7 +40,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
         return role;
       });
       if (items.length) {
-        await recordLearningEvent(supabase, data.user.id, {
+        await noteLearningEvent(supabase, data.user.id, {
           type: "deleted_early",
           itemIds: items.map((item) => item.id),
           roles,
