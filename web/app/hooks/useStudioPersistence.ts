@@ -297,7 +297,8 @@ export function useStudioPersistence({
     unsavedIdRef.current = next.id;
 
     if (localTimerRef.current) clearTimeout(localTimerRef.current);
-    localTimerRef.current = setTimeout(saveLocal, 750);
+    // Soon after the edit, because Safari drops a write that starts while the page is closing.
+    localTimerRef.current = setTimeout(saveLocal, 100);
 
     if (isVerifiedAccount && syncStateRef.current !== "conflict") {
       if (studioContentKey(next) !== cloudKeysRef.current.get(next.id)) {
