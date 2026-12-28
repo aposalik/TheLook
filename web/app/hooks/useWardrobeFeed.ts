@@ -210,7 +210,15 @@ export function useWardrobeFeed(userId: string | null | undefined) {
     if (userId) updateWardrobeFeed(userId, updater);
   }, [userId]);
 
-  return { ...state, loadMore, refresh, mutate };
+  /** The garments with links that work, for a picture about to be drawn. Right after coming back, that means waiting for new ones. */
+  const freshItems = useCallback(async () => {
+    if (!userId) return [];
+    const { items, updatedAt } = hydrate(userId);
+    if (linksEndSoon(items.length, updatedAt)) await requestPage(userId, false, true);
+    return getState(userId).items;
+  }, [userId]);
+
+  return { ...state, loadMore, refresh, mutate, freshItems };
 }
 
 /**

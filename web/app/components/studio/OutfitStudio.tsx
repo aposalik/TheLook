@@ -260,6 +260,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     } finally { setCritiquing(false); }
   }, [persistence.currentSnapshot, persistence.lookId, showToast]);
 
+  async function drawPreview(): Promise<Blob> {
+    const items = await wardrobeFeed.freshItems();
+    const { present } = canvasWithListPictures(editor, new Map(items.map((item) => [item.id, item])));
+    return exportStudioPreview(present.nodes, canvasStyle);
+  }
+
   async function saveToLooks() {
     if (!editor.present.nodes.length) {
       showToast("Add at least one wardrobe piece before saving.");
@@ -273,7 +279,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     const swapCount = swapCountRef.current;
     try {
       const result = await persistence.saveToLooks(
-        async () => blobToDataUrl(await exportStudioPreview(editor.present.nodes, canvasStyle)),
+        async () => blobToDataUrl(await drawPreview()),
       );
       if (swapCount === swapCountRef.current) setAnalysis(analyzeManualLook(result.document));
       showToast(result.previewUploaded ? "Saved to Looks with a private preview." : "Look saved; preview upload can be retried later.");
@@ -291,7 +297,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
     setExporting(true);
     try {
-      const blob = await exportStudioPreview(editor.present.nodes, canvasStyle);
+      const blob = await drawPreview();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

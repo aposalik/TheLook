@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import type { Item, Look } from "@/lib/recommend";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
@@ -25,6 +25,11 @@ const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
 
 type OpenTool = { tool: WorkspaceTool; lookId: string | null };
 type ExportState = { available: boolean; busy: boolean };
+
+/** Marks the pictures that failed to load, for every place that shows one. globals.css leaves those empty. */
+function markPicture({ target, type }: SyntheticEvent) {
+  if (target instanceof HTMLImageElement) target.toggleAttribute("data-failed", type === "error");
+}
 
 export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item[]; initialMode: ProductMode }) {
   const { user } = useAuth();
@@ -165,7 +170,12 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const activeExport = mode === "studio" ? studioExport : fittingExport;
 
   return (
-    <div data-workspace className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden">
+    <div
+      data-workspace
+      onErrorCapture={markPicture}
+      onLoadCapture={markPicture}
+      className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden"
+    >
       <TopBar
         mode={mode}
         onModeChange={(next) => changeMode(next)}
