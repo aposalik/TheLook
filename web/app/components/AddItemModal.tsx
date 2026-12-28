@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { Config } from "@imgly/background-removal";
+import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
 import type { WardrobeAnalysis as GarmentAnalysis } from "@/lib/wardrobe-analysis";
 
@@ -105,17 +107,35 @@ function downscaleFileOrUrl(src: string, max = 720): Promise<string> {
       ctx.drawImage(img, 0, 0, c.width, c.height);
       resolve(c.toDataURL("image/png"));
     };
-    img.onerror = reject;
+    img.onerror = () => reject(new Error("Could not read that photo. Please try a JPG or PNG image."));
     img.src = src;
   });
 }
 
-async function removeBg(dataUrl: string): Promise<string> {
-  const { removeBackground } = await import("@imgly/background-removal");
-  const blob = await removeBackground(dataUrl, {
+const CUTTER_LIMIT_MS = 180_000;
+let cutter: Promise<(dataUrl: string) => Promise<Blob>> | null = null;
+let cutterTries = 0;
+
+/** The background remover is a download of about 55 MB, so it is loaded once per page. */
+async function loadCutter() {
+  const { preload, removeBackground } = await import("@imgly/background-removal");
+  const signal = AbortSignal.timeout(CUTTER_LIMIT_MS);
+  const options: Config = {
     model: "isnet_quint8",
     output: { format: "image/png", quality: 0.85 },
-  });
+    // The library remembers a failed download for as long as its options stay the same. The number makes every try new.
+    fetchArgs: { signal, try: ++cutterTries },
+  };
+  await Promise.race([
+    preload(options),
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+  ]);
+  return (dataUrl: string) => removeBackground(dataUrl, options);
+}
+
+async function removeBg(dataUrl: string): Promise<string> {
+  cutter ??= loadCutter().catch((error) => { cutter = null; throw error; });
+  const blob = await (await cutter)(dataUrl);
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result as string);
@@ -124,29 +144,14 @@ async function removeBg(dataUrl: string): Promise<string> {
   });
 }
 
-async function analyzeGarment(
-  dataUrl: string,
-  fallbackName: string
-): Promise<{ analysis: GarmentAnalysis; source: "gemini" | "fallback"; warning?: string }> {
-  const res = await fetch("/api/wardrobe/analyze", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ imageBase64: dataUrl, rowHint: "auto", fallbackName }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.analysis) throw new Error(data.error ?? "Could not analyze garment");
-  return { analysis: data.analysis as GarmentAnalysis, source: data.source ?? "gemini", warning: data.warning };
+function analyzeGarment(dataUrl: string, fallbackName: string) {
+  return postJson<{ analysis: GarmentAnalysis; source: "gemini" | "fallback" }>(
+    "/api/wardrobe/analyze", { imageBase64: dataUrl, rowHint: "auto", fallbackName }, 45_000,
+  );
 }
 
 async function fetchImageUrl(url: string): Promise<string> {
-  const res = await fetch("/api/wardrobe/fetch", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ url }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.dataUrl) throw new Error(data.error ?? "Could not fetch image");
-  return data.dataUrl as string;
+  return (await postJson<{ dataUrl: string }>("/api/wardrobe/fetch", { url }, 30_000)).dataUrl;
 }
 
 function buildItemFromAnalysis(
@@ -278,6 +283,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
 
       if (cutoutResult.status === "fulfilled") {
         setPreview(cutoutResult.value);
+      } else {
+        setError("The background could not be removed, so this photo keeps it. Choose the photo again to retry.");
       }
 
       if (analyzeResult.status === "fulfilled") {
@@ -371,6 +378,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                   tagSource: detected?.source ?? "fallback",
                   status: "ready",
                   stepText: "Ready",
+                  error: cutoutRes.status === "fulfilled" ? undefined : "The background could not be removed.",
                 }
               : b
           )
@@ -558,7 +566,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                       <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-[#F7F5F0] overflow-hidden border border-[#E8E3DB]">
                         {entry.preview ? (
                           <img src={entry.preview} alt={entry.title} className="h-full w-full object-contain p-1" />
-                        ) : (
+                        ) : entry.status === "processing" && (
                           <div className="h-5 w-5 rounded-full border-2 border-[#C4A882] border-t-transparent animate-spin" />
                         )}
                         {entry.status === "processing" && entry.preview && (
@@ -578,8 +586,10 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                                 prev.map((b) => (b.id === entry.id ? { ...b, title: e.target.value } : b))
                               )
                             }
+                            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                            enterKeyHint="done"
                             aria-label="Item name"
-                    placeholder="Item name"
+                            placeholder="Item name"
                             className="w-full rounded-lg border border-[#E8E3DB] px-2.5 py-1 text-xs font-medium text-[#1A1A1A] outline-none focus:border-[#1A1A1A]"
                           />
                           <button
@@ -633,6 +643,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                             <span className="text-[#C44]">{entry.error ?? "Error"}</span>
                           ) : (
                             <>
+                              {entry.error && <span className="text-[#C44]">{entry.error}</span>}
                               {entry.tagSource === "gemini" && (
                                 <span className="rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[9px] font-semibold text-emerald-700">
                                   ✦ Auto-suggested
@@ -682,6 +693,12 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                   type="url"
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || working) return;
+                    event.currentTarget.blur();
+                    void fetchFromLink();
+                  }}
+                  enterKeyHint="go"
                   placeholder="https://…/garment.jpg"
                   aria-label="Image URL"
                   className="min-w-0 flex-1 rounded-xl border border-[#E8E3DB] px-3 py-2 text-sm outline-none focus:border-[#1A1A1A]"
@@ -712,6 +729,8 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
+                    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                    enterKeyHint="done"
                     aria-label="Item name"
                     placeholder="Item name"
                     className="rounded-xl border border-[#E8E3DB] px-3 py-2 text-sm outline-none focus:border-[#1A1A1A]"
@@ -769,7 +788,7 @@ export default function AddItemModal({ open, category = "single", onClose, onSav
           )}
         </div>
 
-        {error && <p className="mt-3 text-xs text-[#C44]">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-xs text-[#C44]">{error}</p>}
 
         <div className="mt-5 pt-3 border-t border-[#E8E3DB] flex items-center justify-end gap-2">
           <button

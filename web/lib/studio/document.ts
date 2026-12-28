@@ -16,6 +16,7 @@ export const STUDIO_DOCUMENT_STATUSES = ["draft", "saved", "archived"] as const;
 export const STUDIO_WEARING_ROLES = ["base", "mid", "outer", "bottom", "shoe", "accessory"] as const;
 export const STUDIO_TEMPLATE_IDS = ["blank", "flat-lay", "editorial", "packing-board"] as const;
 
+const UNTITLED = "Untitled outfit";
 export const MAX_STUDIO_OCCASION_LENGTH = 80;
 export const MAX_STUDIO_NOTES_LENGTH = 1000;
 
@@ -123,7 +124,7 @@ export function lookRoleToStudioRole(item: Item, role?: string): StudioWearingRo
 export function createStudioDocument({
   id = crypto.randomUUID(),
   ownerId,
-  title = "Untitled outfit",
+  title = UNTITLED,
   now = new Date().toISOString(),
 }: {
   id?: string;
@@ -196,6 +197,8 @@ export function editorStateToDocument(
 ): OutfitStudioDocument {
   return {
     ...base,
+    // The title field is empty while someone retypes it, and an outfit without a title cannot be saved.
+    title: base.title.trim() ? base.title : UNTITLED,
     updatedAt,
     nodes: editor.present.nodes
       .slice()

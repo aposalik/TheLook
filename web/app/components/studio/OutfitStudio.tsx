@@ -27,6 +27,7 @@ import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
 import {
   MAX_STUDIO_NODES,
@@ -123,7 +124,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   const [splitPosition, setSplitPosition] = useState(DEFAULT_SPLIT_POSITION);
   const [replacingNodeId, setReplacingNodeId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  /** Counts swaps, so feedback requested before one is not shown for the outfit after it. */
+  /** Counts swaps and opened outfits, so feedback requested before one is not shown for the outfit after it. */
   const swapCountRef = useRef(0);
 
   const showToast = useCallback((message: string) => {
@@ -147,6 +148,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
   });
 
   const syncNow = persistence.syncNow;
+  const openId = persistence.document?.id;
   const canvasStyle = persistence.document ?? { aspectRatio: "4:5" as const, background: { type: "solid" as const, value: "#f4f0e8" } };
   const selected = editor.present.nodes.find((node) => node.id === editor.present.selectedNodeId) ?? null;
   const orderedLayers = editor.present.nodes.slice().sort((a, b) => b.zIndex - a.zIndex);
@@ -168,6 +170,16 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
 
   const closeReplacement = useCallback(() => setReplacingNodeId(null), []);
 
+  const clearFeedback = useCallback(() => {
+    swapCountRef.current += 1;
+    setAnalysis(null);
+    setCritique(null);
+    setCritiqueWarning(null);
+  }, []);
+
+  // Feedback goes with the outfit it describes when another one opens.
+  useEffect(() => clearFeedback, [clearFeedback, openId]);
+
   function replaceSelected(target: StudioNode, item: Item) {
     setReplacingNodeId(null);
     if (replaceGarment(editor, target.id, item) === editor) {
@@ -175,12 +187,9 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
       return;
     }
     setEditor((current) => replaceGarment(current, target.id, item));
-    swapCountRef.current += 1;
     // These described the garment that just left the outfit.
     setSplitInspectionNodeId(null);
-    setAnalysis(null);
-    setCritique(null);
-    setCritiqueWarning(null);
+    clearFeedback();
     // The pick can come from a wardrobe page the feed has not loaded, and reopening a draft takes its images from the feed.
     // Demo pieces are already loaded here; adding one to the feed would list it twice in the Fitting Room.
     if (!wardrobe.some((entry) => entry.id === item.id)) wardrobeFeed.mutate((items) => [...items, item]);
@@ -231,16 +240,14 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setCritiquing(true);
     const swapCount = swapCountRef.current;
     try {
-      const response = await fetch(`/api/studio/looks/${persistence.lookId}/critique`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ document }) });
-      if (!response.ok) {
-        const failure = await response.json().catch(() => null) as { error?: string } | null;
-        showToast(failure?.error ?? "Visual critique failed.");
-        return;
-      }
-      const result = await response.json() as { deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string };
+      const result = await postJson<{ deterministic: ManualLookAnalysis; critique: ManualGeminiCritique | null; warning?: string }>(
+        `/api/studio/looks/${persistence.lookId}/critique`, { document }, 60_000,
+      );
       if (swapCount !== swapCountRef.current) { showToast("The outfit changed during the critique. Request a new one."); return; }
       setAnalysis(result.deterministic); setCritique(result.critique); setCritiqueWarning(result.warning ?? null);
       showToast(result.critique ? "Gemini visual critique complete." : result.warning ?? "Deterministic analysis is ready.");
+    } catch (error) {
+      showToast((error as Error).message);
     } finally { setCritiquing(false); }
   }, [persistence.currentSnapshot, persistence.lookId, showToast]);
 
@@ -256,9 +263,9 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     setSavingLook(true);
     const swapCount = swapCountRef.current;
     try {
-      const blob = await exportStudioPreview(editor.present.nodes, canvasStyle);
-      const previewDataUrl = await blobToDataUrl(blob);
-      const result = await persistence.saveToLooks(previewDataUrl);
+      const result = await persistence.saveToLooks(
+        async () => blobToDataUrl(await exportStudioPreview(editor.present.nodes, canvasStyle)),
+      );
       if (swapCount === swapCountRef.current) setAnalysis(analyzeManualLook(result.document));
       showToast(result.previewUploaded ? "Saved to Looks with a private preview." : "Look saved; preview upload can be retried later.");
     } catch (error) {
@@ -460,14 +467,6 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
             disabled={!persistence.document}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ead0cb] bg-white px-3 text-[10px] font-bold text-[#9b4b40] hover:bg-[#fff5f3] disabled:opacity-40"
           ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete</button>
-          <span className="ml-auto text-[10px] font-semibold text-[#81786d] md:hidden">{persistence.message}</span>
-          {persistence.syncState === "conflict" && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
-              <span className="text-[10px] font-semibold text-amber-800">Newer cloud version</span>
-              <button type="button" onClick={reloadRemote} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Reload</button>
-              <button type="button" onClick={persistence.saveAsCopy} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Save copy</button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -499,6 +498,15 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
             />
           </div>
           <div className="flex items-center gap-2">
+            {persistence.syncState === "conflict" ? (
+              <div role="alert" className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2 py-1">
+                <span className="text-[10px] font-semibold text-amber-800">Newer cloud version</span>
+                <button type="button" onClick={reloadRemote} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Reload</button>
+                <button type="button" onClick={persistence.saveAsCopy} className="rounded-lg bg-white px-2 py-1 text-[9px] font-bold text-amber-900">Save copy</button>
+              </div>
+            ) : (
+              <span className="mr-2 text-[10px] font-semibold text-[#6b645c]">{persistence.message}</span>
+            )}
             <span className="hidden text-[10px] font-medium text-[#8a8176] lg:inline">{editor.present.nodes.length}/{MAX_STUDIO_NODES} pieces · ⌘Z to undo</span>
             <ToolButton label="Clear" icon={X} disabled={!editor.present.nodes.length} onClick={() => setEditor(clearCanvas)} />
           </div>

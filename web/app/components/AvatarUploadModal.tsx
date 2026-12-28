@@ -91,6 +91,8 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    // Without this, choosing the same photo again after an error would not count as a change.
+    e.target.value = "";
 
     setError(null);
     setCutoutPreview(null);
@@ -175,6 +177,11 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
   }
 
   const activeDisplayUrl = removeBg && cutoutPreview ? cutoutPreview : rawPreview;
+  const errorNote = error && (
+    <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 text-center max-md:text-xs">
+      {error}
+    </div>
+  );
 
   return (
     <div
@@ -201,16 +208,19 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
         </div>
 
         {!rawPreview ? (
-          <label className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-8 text-center hover:bg-[#F3EADA] cursor-pointer transition focus-within:ring-2 focus-within:ring-[#1A1A1A]">
-            <div className="h-12 w-12 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-xl">
-              ↑
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-[#1A1A1A]">Select 9:16 Photo</p>
-              <p className="text-[11px] text-[#8A8480] mt-1">Full-body portrait works best</p>
-            </div>
-            <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
-          </label>
+          <div className="space-y-4">
+            <label className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#C4A882] bg-[#FBF8F1] p-8 text-center hover:bg-[#F3EADA] cursor-pointer transition focus-within:ring-2 focus-within:ring-[#1A1A1A]">
+              <div className="h-12 w-12 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-xl">
+                ↑
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#1A1A1A]">Select 9:16 Photo</p>
+                <p className="text-[11px] text-[#8A8480] mt-1">Full-body portrait works best</p>
+              </div>
+              <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
+            </label>
+            {errorNote}
+          </div>
         ) : (
           <div className="space-y-4">
             {/* Preview Stage */}
@@ -246,11 +256,7 @@ export default function AvatarUploadModal({ open, onClose, onSaveAvatar }: Props
               )}
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 text-center">
-                {error}
-              </div>
-            )}
+            {errorNote}
 
             {/* Background removal toggle switch */}
             <div className="flex items-center justify-between rounded-2xl border border-[#E8E3DB] p-3.5 bg-[#F7F5F0]/60">

@@ -15,9 +15,12 @@ import {
 import {
   deleteStudioDraft,
   listStudioDrafts,
+  mergeStudioDocuments,
   saveStudioDraft,
+  studioContentKey,
+  studioVersion,
 } from "@/lib/studio/drafts";
-import { createEditorState, type StudioEditorState } from "@/lib/studio/editor";
+import type { StudioEditorState } from "@/lib/studio/editor";
 import { applyStudioTemplate, getStudioTemplate, type StudioTemplate } from "@/lib/studio/templates";
 import { manualLookCacheItem } from "@/lib/studio/manual-look-cache";
 import { updateSavedLooksFeed } from "./useSavedLooksFeed";
@@ -29,6 +32,9 @@ type ManualLookResponse = {
   look: { id: string; image: string; previewPath: string | null; outfitDocumentId: string; origin: "manual"; title: string };
   previewUploaded: boolean;
 };
+
+const DRAFT_LIMIT_MS = 30_000;
+const LOOK_LIMIT_MS = 60_000;
 
 export type StudioLookSeed = {
   items: Item[];
@@ -46,31 +52,17 @@ type UseStudioPersistenceOptions = {
   initialLook?: StudioLookSeed | null;
 };
 
-function contentKey(document: OutfitStudioDocument): string {
-  return JSON.stringify({
-    title: document.title,
-    aspectRatio: document.aspectRatio,
-    background: document.background,
-    templateId: document.templateId,
-    planning: document.planning,
-    status: document.status,
-    nodes: document.nodes,
-  });
-}
-
-function mergeDocuments(local: OutfitStudioDocument[], cloud: OutfitStudioDocument[]): OutfitStudioDocument[] {
-  const merged = new Map<string, OutfitStudioDocument>();
-  for (const document of [...cloud, ...local]) {
-    const current = merged.get(document.id);
-    if (!current || Date.parse(document.updatedAt) > Date.parse(current.updatedAt)) merged.set(document.id, document);
-  }
-  return [...merged.values()].filter((document) => document.status !== "archived").sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-}
-
 function replaceDocument(list: OutfitStudioDocument[], document: OutfitStudioDocument): OutfitStudioDocument[] {
   return [document, ...list.filter((entry) => entry.id !== document.id)]
     .filter((entry) => entry.status !== "archived")
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+/** The Studio tab and the "Edit in Studio" dialog can be on the page together, and each lists what the other one saves. */
+const outfitLists = new Set<Dispatch<SetStateAction<OutfitStudioDocument[]>>>();
+
+function updateLists(change: (list: OutfitStudioDocument[]) => OutfitStudioDocument[]): void {
+  outfitLists.forEach((setList) => setList(change));
 }
 
 async function responseError(response: Response): Promise<string> {
@@ -100,9 +92,14 @@ export function useStudioPersistence({
   const [message, setMessage] = useState("Preparing local draft…");
   const localTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cloudInFlightRef = useRef<Promise<OutfitStudioDocument> | null>(null);
-  const lastCloudKeyRef = useRef("");
+  const cloudInFlightRef = useRef<Promise<unknown> | null>(null);
   const cloudKeysRef = useRef(new Map<string, string>());
+  /** Content keys of saves without an answer. They may have reached the cloud all the same. */
+  const sentKeysRef = useRef(new Map<string, string>());
+  /** The newest content of every outfit opened here. A save can finish after its outfit was edited or left. */
+  const latestRef = useRef(new Map<string, OutfitStudioDocument>());
+  /** The outfit with edits that are not on this device yet. */
+  const unsavedIdRef = useRef<string | null>(null);
   const lookLinksRef = useRef(new Map<string, string>());
   const bootstrappedOwnerRef = useRef<string | null>(null);
   const documentRef = useRef<OutfitStudioDocument | null>(null);
@@ -115,6 +112,10 @@ export function useStudioPersistence({
   useEffect(() => { documentRef.current = document; }, [document]);
   useEffect(() => { syncStateRef.current = syncState; }, [syncState]);
   useEffect(() => { lookIdRef.current = lookId; }, [lookId]);
+  useEffect(() => {
+    outfitLists.add(setDocuments);
+    return () => { outfitLists.delete(setDocuments); };
+  }, []);
 
   const applyDocument = useCallback((next: OutfitStudioDocument, nextLookId: string | null = null) => {
     documentRef.current = next;
@@ -133,8 +134,7 @@ export function useStudioPersistence({
     setMessage("Restoring your latest outfit…");
 
     void (async () => {
-      const localRecords = await listStudioDrafts(userId).catch(() => []);
-      const localDocuments = localRecords.map((record) => record.document);
+      const drafts = await listStudioDrafts(userId).catch(() => []);
       let cloudDocuments: OutfitStudioDocument[] = [];
       let manualLooks: Array<{ id: string; outfitDocumentId: string }> = [];
 
@@ -155,7 +155,7 @@ export function useStudioPersistence({
       }
 
       if (!active) return;
-      const merged = mergeDocuments(localDocuments, cloudDocuments);
+      const merged = mergeStudioDocuments(drafts, cloudDocuments);
       const requestedId = new URLSearchParams(window.location.search).get("document");
       const seeded = initialLook?.items.length
         ? createStudioDocumentFromLook({
@@ -170,7 +170,7 @@ export function useStudioPersistence({
         ?? merged[0]
         ?? createStudioDocument({ ownerId: userId });
       const cloudVersion = cloudDocuments.find((entry) => entry.id === selected.id);
-      cloudKeysRef.current = new Map(cloudDocuments.map((entry) => [entry.id, contentKey(entry)]));
+      cloudKeysRef.current = new Map(cloudDocuments.map((entry) => [entry.id, studioContentKey(entry)]));
       lookLinksRef.current = new Map(
         manualLooks.map((look) => [look.outfitDocumentId, look.id]),
       );
@@ -182,7 +182,6 @@ export function useStudioPersistence({
       setEditor(documentToEditorState(selected, itemsRef.current));
       lookIdRef.current = linkedLook;
       setLookId(linkedLook);
-      lastCloudKeyRef.current = cloudVersion ? contentKey(cloudVersion) : "";
       setSyncState(isVerifiedAccount ? (cloudVersion ? "saved" : "unsaved") : "local");
       setMessage(isVerifiedAccount ? (cloudVersion ? "Saved to cloud" : "Saved on this device") : "Guest draft · this device only");
       bootstrappedOwnerRef.current = userId;
@@ -198,91 +197,146 @@ export function useStudioPersistence({
     return editorStateToDocument(editorRef.current, base, new Date().toISOString());
   }, []);
 
-  const syncCloud = useCallback(async (candidate: OutfitStudioDocument): Promise<OutfitStudioDocument> => {
-    if (!isVerifiedAccount) return candidate;
-    if (cloudInFlightRef.current) await cloudInFlightRef.current.catch(() => null);
+  /** Says how a save is going, unless another outfit was opened since. */
+  const report = useCallback((id: string, state: StudioSyncState, text: string) => {
+    if (documentRef.current?.id !== id) return;
+    setSyncState(state);
+    setMessage(text);
+  }, []);
 
-    const latestBase = documentRef.current;
-    const latest = latestBase && latestBase.id === candidate.id
-      ? { ...candidate, revision: latestBase.revision, createdAt: latestBase.createdAt }
-      : candidate;
-    const key = contentKey(latest);
-    if (key === lastCloudKeyRef.current) return latestBase ?? latest;
-
-    const operation = (async () => {
-      setSyncState("saving");
-      setMessage("Saving to cloud…");
-      const response = await fetch(
-        latest.revision === 0 ? "/api/studio/documents" : `/api/studio/documents/${latest.id}`,
-        {
-          method: latest.revision === 0 ? "POST" : "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ document: latest }),
-        },
-      );
-      if (!response.ok) {
-        const error = await responseError(response);
-        if (response.status === 409) {
-          setSyncState("conflict");
-          setMessage("Another tab saved a newer version");
-        } else {
-          setSyncState(response.status >= 500 ? "offline" : "error");
-          setMessage(error);
-        }
-        throw new Error(error);
-      }
-      const body = await response.json() as { document: unknown };
-      const saved = parseStudioDocument(body.document);
-      lastCloudKeyRef.current = key;
-      cloudKeysRef.current.set(saved.id, key);
-      documentRef.current = saved;
-      setDocument(saved);
-      setDocuments((current) => replaceDocument(current, saved));
-      await saveStudioDraft(saved).catch(() => null);
-      setSyncState("saved");
-      setMessage("Saved to cloud");
-      return saved;
-    })();
-
+  /** Cloud changes run one at a time, because each needs the version number the one before it came back with. */
+  const inTurn = useCallback(async <T,>(content: OutfitStudioDocument, change: (latest: OutfitStudioDocument) => Promise<T>): Promise<T> => {
+    while (cloudInFlightRef.current) await cloudInFlightRef.current.catch(() => null);
+    const operation = change({ ...content, ...studioVersion(latestRef.current.get(content.id) ?? content) });
     cloudInFlightRef.current = operation;
     try {
       return await operation;
     } finally {
       if (cloudInFlightRef.current === operation) cloudInFlightRef.current = null;
     }
+  }, []);
+
+  const sendSave = useCallback(async <T,>(sent: OutfitStudioDocument, path: string, method: "POST" | "PATCH", extra: object, limitMs: number): Promise<T> => {
+    sentKeysRef.current.set(sent.id, studioContentKey(sent));
+    let response: Response | null = null;
+    try {
+      response = await fetch(path, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ document: sent, ...extra }),
+        signal: AbortSignal.timeout(limitMs),
+      });
+      if (response.ok) return await response.json() as T;
+    } catch {
+      report(sent.id, "offline", "Not in the cloud yet · saved on this device");
+      throw new Error("TheLook did not answer. Check your connection and try again.");
+    }
+    const error = await responseError(response);
+    if (response.status === 409) report(sent.id, "conflict", "Another tab saved a newer version");
+    else report(sent.id, response.status >= 500 ? "offline" : "error", error);
+    throw new Error(error);
+  }, [report]);
+
+  /** Takes over the new version number. What was edited or opened while the save was on its way stays. */
+  const acceptSave = useCallback(async (saved: OutfitStudioDocument, sent: OutfitStudioDocument, text: string) => {
+    const version = studioVersion(saved);
+    cloudKeysRef.current.set(saved.id, studioContentKey(sent));
+    sentKeysRef.current.delete(saved.id);
+    const next = { ...(latestRef.current.get(saved.id) ?? sent), ...version };
+    latestRef.current.set(saved.id, next);
+    updateLists((current) => replaceDocument(current, next));
+    setDocument((current) => {
+      if (current?.id !== saved.id) return current;
+      documentRef.current = { ...current, ...version };
+      return documentRef.current;
+    });
+    report(saved.id, "saved", text);
+    await saveStudioDraft(next).catch(() => null);
+  }, [report]);
+
+  const syncCloud = useCallback(async (candidate: OutfitStudioDocument): Promise<OutfitStudioDocument> => {
+    if (!isVerifiedAccount) return candidate;
+    return inTurn(candidate, async (latest) => {
+      if (studioContentKey(latest) === cloudKeysRef.current.get(latest.id)) return latest;
+      report(latest.id, "saving", "Saving to cloud…");
+      const isNew = latest.revision === 0;
+      const body = await sendSave<{ document: unknown }>(
+        latest,
+        isNew ? "/api/studio/documents" : `/api/studio/documents/${latest.id}`,
+        isNew ? "POST" : "PATCH",
+        {},
+        DRAFT_LIMIT_MS,
+      );
+      const saved = parseStudioDocument(body.document);
+      await acceptSave(saved, latest, "Saved to cloud");
+      return saved;
+    });
+  }, [acceptSave, inTurn, isVerifiedAccount, report, sendSave]);
+
+  const saveLocal = useCallback(() => {
+    const unsaved = unsavedIdRef.current ? latestRef.current.get(unsavedIdRef.current) : null;
+    unsavedIdRef.current = null;
+    if (!unsaved) return;
+    void saveStudioDraft(unsaved, sentKeysRef.current.get(unsaved.id)).then(() => {
+      const latest = latestRef.current.get(unsaved.id);
+      if (latest) updateLists((current) => replaceDocument(current, latest));
+      if (!isVerifiedAccount) {
+        setSyncState("local");
+        setMessage("Saved on this device");
+      }
+    }).catch(() => {
+      setSyncState("error");
+      setMessage("Local draft storage is unavailable");
+    });
   }, [isVerifiedAccount]);
 
   useEffect(() => {
     if (!ready || !document) return;
     const next = editorStateToDocument(editor, document, new Date().toISOString());
-    const key = contentKey(next);
+    latestRef.current.set(next.id, next);
+    unsavedIdRef.current = next.id;
 
     if (localTimerRef.current) clearTimeout(localTimerRef.current);
-    localTimerRef.current = setTimeout(() => {
-      void saveStudioDraft(next).then(() => {
-        setDocuments((current) => replaceDocument(current, next));
-        if (!isVerifiedAccount) {
-          setSyncState("local");
-          setMessage("Saved on this device");
-        }
-      }).catch(() => {
-        setSyncState("error");
-        setMessage("Local draft storage is unavailable");
-      });
-    }, 750);
+    localTimerRef.current = setTimeout(saveLocal, 750);
 
-    if (isVerifiedAccount && key !== lastCloudKeyRef.current && syncStateRef.current !== "conflict") {
-      if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
-      setSyncState("unsaved");
-      setMessage("Unsaved changes");
-      cloudTimerRef.current = setTimeout(() => { void syncCloud(next).catch(() => {}); }, 2500);
+    if (isVerifiedAccount && syncStateRef.current !== "conflict") {
+      if (studioContentKey(next) !== cloudKeysRef.current.get(next.id)) {
+        if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+        setSyncState("unsaved");
+        setMessage("Unsaved changes");
+        cloudTimerRef.current = setTimeout(() => { void syncCloud(next).catch(() => {}); }, 2500);
+      } else if (syncStateRef.current === "unsaved" && !sentKeysRef.current.has(next.id)) {
+        // The edit was undone before it was sent.
+        setSyncState("saved");
+        setMessage("Saved to cloud");
+      }
     }
 
     return () => {
       if (localTimerRef.current) clearTimeout(localTimerRef.current);
       if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
     };
-  }, [document, editor, isVerifiedAccount, ready, syncCloud]);
+  }, [document, editor, isVerifiedAccount, ready, saveLocal, syncCloud]);
+
+  /** Someone who leaves an outfit does not wait for the timers. */
+  const leave = useCallback((id: string) => {
+    saveLocal();
+    const left = latestRef.current.get(id);
+    if (left && syncStateRef.current !== "conflict") void syncCloud(left).catch(() => {});
+  }, [saveLocal, syncCloud]);
+
+  const openId = document?.id;
+  useEffect(() => openId ? () => leave(openId) : undefined, [leave, openId]);
+
+  // A phone may never run the timer again once the page is out of sight.
+  useEffect(() => {
+    window.addEventListener("pagehide", saveLocal);
+    window.document.addEventListener("visibilitychange", saveLocal);
+    return () => {
+      window.removeEventListener("pagehide", saveLocal);
+      window.document.removeEventListener("visibilitychange", saveLocal);
+    };
+  }, [saveLocal]);
 
   const renameDocument = useCallback((title: string) => {
     setDocument((current) => {
@@ -319,10 +373,9 @@ export function useStudioPersistence({
   }, [setEditor]);
 
   const openDocument = useCallback((id: string) => {
-    const selected = documents.find((entry) => entry.id === id);
+    const selected = latestRef.current.get(id) ?? documents.find((entry) => entry.id === id);
     if (!selected) return;
     applyDocument(selected, lookLinksRef.current.get(selected.id) ?? null);
-    lastCloudKeyRef.current = cloudKeysRef.current.get(selected.id) ?? "";
     setSyncState(isVerifiedAccount && selected.revision > 0 ? "saved" : "local");
     setMessage(isVerifiedAccount && selected.revision > 0 ? "Saved to cloud" : "Saved on this device");
   }, [applyDocument, documents, isVerifiedAccount]);
@@ -330,7 +383,6 @@ export function useStudioPersistence({
   const newDocument = useCallback(() => {
     if (!userId) return;
     const next = createStudioDocument({ ownerId: userId });
-    lastCloudKeyRef.current = "";
     applyDocument(next);
     setSyncState(isVerifiedAccount ? "unsaved" : "local");
     setMessage(isVerifiedAccount ? "New cloud draft" : "Guest draft · this device only");
@@ -340,7 +392,6 @@ export function useStudioPersistence({
     const current = snapshot();
     if (!current) return;
     const next = duplicateStudioDocument(current);
-    lastCloudKeyRef.current = "";
     applyDocument(next);
     setSyncState(isVerifiedAccount ? "unsaved" : "local");
     setMessage("Copy created");
@@ -353,8 +404,8 @@ export function useStudioPersistence({
     if (!response.ok) throw new Error(await responseError(response));
     const body = await response.json() as { document: unknown };
     const remote = parseStudioDocument(body.document);
-    lastCloudKeyRef.current = contentKey(remote);
-    cloudKeysRef.current.set(remote.id, lastCloudKeyRef.current);
+    cloudKeysRef.current.set(remote.id, studioContentKey(remote));
+    sentKeysRef.current.delete(remote.id);
     applyDocument(remote, lookLinksRef.current.get(remote.id) ?? lookId);
     await saveStudioDraft(remote);
     setSyncState("saved");
@@ -380,79 +431,64 @@ export function useStudioPersistence({
     return syncCloud(current);
   }, [isVerifiedAccount, snapshot, syncCloud]);
 
-  const saveToLooks = useCallback(async (previewDataUrl: string): Promise<ManualLookResponse> => {
+  /** Saves the outfit as it is now, even if another one is opened while its preview is being made. */
+  const saveToLooks = useCallback(async (makePreview: () => Promise<string>): Promise<ManualLookResponse> => {
     if (!isVerifiedAccount) throw new Error("Sign in with a permanent account to save Looks across devices.");
-    if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
-    if (cloudInFlightRef.current) await cloudInFlightRef.current.catch(() => null);
-    const current = snapshot();
-    if (!current) throw new Error("Outfit document is not ready.");
-    const activeLookId = lookIdRef.current ?? crypto.randomUUID();
-    setSyncState("saving");
-    setMessage("Saving to Looks…");
-    const response = await fetch("/api/studio/looks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ document: current, lookId: activeLookId, previewDataUrl }),
-    });
-    if (!response.ok) {
-      const error = await responseError(response);
-      if (response.status === 409) {
-        setSyncState("conflict");
-        setMessage("Another tab saved a newer version");
-      } else {
-        setSyncState("error");
-        setMessage(error);
+    const content = snapshot();
+    if (!content) throw new Error("Outfit document is not ready.");
+    const lookId = lookIdRef.current ?? crypto.randomUUID();
+    const editorItems = editorRef.current.present.nodes
+      .slice()
+      .sort((a, b) => a.zIndex - b.zIndex)
+      .map((node) => node.item);
+    const previewDataUrl = await makePreview();
+    if (documentRef.current?.id === content.id && cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+
+    return inTurn(content, async (latest) => {
+      report(latest.id, "saving", "Saving to Looks…");
+      const body = await sendSave<ManualLookResponse>(
+        latest, "/api/studio/looks", "POST", { lookId, previewDataUrl }, LOOK_LIMIT_MS,
+      );
+      const saved = parseStudioDocument(body.document);
+      lookLinksRef.current.set(saved.id, lookId);
+      if (documentRef.current?.id === saved.id) {
+        lookIdRef.current = lookId;
+        setLookId(lookId);
       }
-      throw new Error(error);
-    }
-    const body = await response.json() as ManualLookResponse;
-    const saved = parseStudioDocument(body.document);
-    lastCloudKeyRef.current = contentKey(saved);
-    cloudKeysRef.current.set(saved.id, lastCloudKeyRef.current);
-    lookLinksRef.current.set(saved.id, body.look.id);
-    documentRef.current = saved;
-    setDocument(saved);
-    lookIdRef.current = body.look.id;
-    setLookId(body.look.id);
-    setDocuments((currentList) => replaceDocument(currentList, saved));
-    await saveStudioDraft(saved).catch(() => null);
-    setSyncState("saved");
-    setMessage(body.previewUploaded ? "Saved to Looks" : "Saved to Looks · preview upload pending");
-    if (userId) {
-      const editorItems = editorRef.current.present.nodes
-        .slice()
-        .sort((a, b) => a.zIndex - b.zIndex)
-        .map((node) => node.item);
-      updateSavedLooksFeed(userId, (looks) => {
-        const next = manualLookCacheItem({
-          document: saved,
-          items: editorItems,
-          look: body.look,
-          previous: looks.find((entry) => entry.id === body.look.id),
+      await acceptSave(saved, latest, body.previewUploaded ? "Saved to Looks" : "Saved to Looks · preview upload pending");
+      if (userId) {
+        updateSavedLooksFeed(userId, (looks) => {
+          const next = manualLookCacheItem({
+            document: saved,
+            items: editorItems,
+            look: body.look,
+            previous: looks.find((entry) => entry.id === body.look.id),
+          });
+          return [next, ...looks.filter((entry) => entry.id !== next.id)];
         });
-        return [next, ...looks.filter((entry) => entry.id !== next.id)];
-      });
-    }
-    return { ...body, document: saved };
-  }, [isVerifiedAccount, snapshot, userId]);
+      }
+      return { ...body, document: saved };
+    });
+  }, [acceptSave, inTurn, isVerifiedAccount, report, sendSave, snapshot, userId]);
 
   const removeCurrent = useCallback(async () => {
     const current = documentRef.current;
     if (!current || !userId) return;
-    if (current.revision > 0 && isVerifiedAccount) {
-      const response = await fetch(`/api/studio/documents/${current.id}`, { method: "DELETE" });
+    if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+    await inTurn(current, async ({ id, revision }) => {
+      if (revision === 0 || !isVerifiedAccount) return;
+      const response = await fetch(`/api/studio/documents/${id}`, { method: "DELETE" });
       if (!response.ok) throw new Error(await responseError(response));
-    }
-    await deleteStudioDraft(userId, current.id).catch(() => null);
-    const remaining = documents.filter((entry) => entry.id !== current.id);
-    setDocuments(remaining);
-    if (remaining[0]) applyDocument(remaining[0]);
-    else {
-      const next = createStudioDocument({ ownerId: userId });
-      setEditor(createEditorState());
-      applyDocument(next);
-    }
-  }, [applyDocument, documents, isVerifiedAccount, setEditor, userId]);
+    });
+    // Without its content here, leaving the outfit cannot save it again.
+    latestRef.current.delete(current.id);
+    void deleteStudioDraft(userId, current.id).catch(() => null);
+    updateLists((list) => list.filter((entry) => entry.id !== current.id));
+    if (documentRef.current?.id !== current.id) return;
+    const next = documents.find((entry) => entry.id !== current.id);
+    if (next) openDocument(next.id);
+    else newDocument();
+  }, [documents, inTurn, isVerifiedAccount, newDocument, openDocument, userId]);
 
   const currentSnapshot = useMemo(() => document ? editorStateToDocument(editor, document, document.updatedAt) : null, [document, editor]);
 

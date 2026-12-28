@@ -78,6 +78,19 @@ test("converts editor state to a serializable document without signed URLs", () 
   assert.equal(serialized.includes("signed"), false);
 });
 
+test("an outfit can be saved while its title is being retyped", () => {
+  const base = createStudioDocument({
+    id: "20000000-0000-0000-0000-000000000001",
+    ownerId: "00000000-0000-0000-0000-000000000001",
+    title: " ",
+    now: NOW,
+  });
+  const document = editorStateToDocument(createEditorState(), base, NOW);
+
+  assert.equal(document.title, "Untitled outfit");
+  assert.equal(validateStudioDocument(document).ok, true);
+});
+
 test("seeds suggested looks with the exact recommendation roles", () => {
   const document = createStudioDocumentFromLook({
     ownerId: "00000000-0000-0000-0000-000000000001",

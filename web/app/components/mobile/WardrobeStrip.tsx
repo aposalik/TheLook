@@ -109,6 +109,12 @@ export default function WardrobeStrip({
               enterKeyHint="search"
               autoComplete="off"
               value={query}
+              onMouseDown={(event) => {
+                if (grid) return;
+                // Focusing raises the sheet. iOS would still scroll to where the field was, off the screen.
+                event.preventDefault();
+                event.currentTarget.focus({ preventScroll: true });
+              }}
               onFocus={() => onSnapChange("full")}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}

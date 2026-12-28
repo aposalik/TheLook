@@ -14,7 +14,12 @@ const FALLBACK_MODELS = Array.from(
   ]),
 );
 
-// Cache models that recently returned 429 or 404 so consecutive requests skip straight to a healthy model
+/** Someone is watching a spinner, so a stuck model gives way to the next one, and everything ends in time. */
+const ATTEMPT_LIMIT_MS = 15_000;
+const TOTAL_LIMIT_MS = 30_000;
+const COOLDOWN_MS = 120_000;
+
+// Remember models that hung or returned 429 or 404 so consecutive requests skip straight to a healthy model
 const modelCooldownUntil = new Map<string, number>();
 const unavailableModels = new Set<string>();
 
@@ -100,6 +105,27 @@ export function geminiConfigured(): boolean {
   return Boolean(resolveGeminiApiKey());
 }
 
+async function callModel(model: string, key: string, payload: unknown, limitMs: number) {
+  const signal = AbortSignal.timeout(limitMs);
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        cache: "no-store",
+        signal,
+        body: JSON.stringify(payload),
+      },
+    );
+    // Read here, so the limit also covers an answer that stops halfway.
+    return { ok: response.ok, status: response.status, text: await response.text() };
+  } catch (error) {
+    if (signal.aborted) throw new Error(`timed out after ${Math.round(limitMs / 1000)} s`);
+    throw error;
+  }
+}
+
 export async function askGeminiJson<T>({
   prompt,
   images = [],
@@ -120,6 +146,7 @@ export async function askGeminiJson<T>({
   }
 
   const now = Date.now();
+  const deadline = now + TOTAL_LIMIT_MS;
   const activeModels = FALLBACK_MODELS.filter((m) => !unavailableModels.has(m));
   const orderedModels = [
     ...activeModels.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now),
@@ -130,28 +157,29 @@ export async function askGeminiJson<T>({
   let lastQuotaError: string | null = null;
 
   for (const model of orderedModels) {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": key },
-        cache: "no-store",
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            ...(responseSchema ? { responseSchema } : {}),
-            ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 512 } } : {}),
-            temperature,
-            maxOutputTokens: 8192,
-          },
-        }),
-      },
-    );
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+
+    let response: Awaited<ReturnType<typeof callModel>>;
+    try {
+      response = await callModel(model, key, {
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          ...(responseSchema ? { responseSchema } : {}),
+          ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 512 } } : {}),
+          temperature,
+          maxOutputTokens: 8192,
+        },
+      }, Math.min(ATTEMPT_LIMIT_MS, remaining));
+    } catch (error) {
+      lastError = `Gemini (${model}) ${error instanceof Error ? error.message : String(error)}`;
+      modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+      continue;
+    }
 
     if (!response.ok) {
-      const detail = await response.text();
-      const formattedError = `Gemini (${model}) ${response.status}: ${detail.slice(0, 220)}`;
+      const formattedError = `Gemini (${model}) ${response.status}: ${response.text.slice(0, 220)}`;
       if (response.status === 404) {
         unavailableModels.add(model);
         lastError = formattedError;
@@ -161,14 +189,14 @@ export async function askGeminiJson<T>({
         lastQuotaError = formattedError;
         lastError = formattedError;
         if (response.status === 429) {
-          modelCooldownUntil.set(model, Date.now() + 120_000);
+          modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
         }
         continue;
       }
       throw new Error(formattedError);
     }
 
-    const body = await response.json();
+    const body = JSON.parse(response.text);
     const text = (body.candidates?.[0]?.content?.parts ?? [])
       .filter((part: { thought?: boolean }) => !part.thought)
       .map((part: { text?: string }) => part.text ?? "")
