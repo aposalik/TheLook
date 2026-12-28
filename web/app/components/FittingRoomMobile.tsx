@@ -90,7 +90,7 @@ type Props = OutfitProps & StyleProps & {
   photoLoading: boolean;
   avatarControls: AvatarControls;
   render: Render | null;
-  onRenderExpired: () => void;
+  onRenderBroken: () => void;
   onOpenLook: () => void;
   isTryOnLoading: boolean;
   tryOnError: string | null;
@@ -315,7 +315,7 @@ function StylePanel({
 /** The Fitting Room under 768px: photo on top, one sheet over it, actions in the thumb zone. */
 export default function FittingRoomMobile(props: Props) {
   const {
-    photo, photoLoading, avatarControls, render, onRenderExpired, onOpenLook, isTryOnLoading, tryOnError, onTryOn, onSaveLook,
+    photo, photoLoading, avatarControls, render, onRenderBroken, onOpenLook, isTryOnLoading, tryOnError, onTryOn, onSaveLook,
     onShareLook, equipped, activeItem, onActivate, onTogglePiece, onSwapPiece, onUndo, onRedo, catalog, wardrobeFeed,
     onAddPiece, onRemoveUserItem, onUpdateUserItemSlots, onNotice,
   } = props;
@@ -370,7 +370,7 @@ export default function FittingRoomMobile(props: Props) {
             onSelect={onActivate}
             onSwipe={swapTarget}
             onOpenLook={onOpenLook}
-            onRenderExpired={onRenderExpired}
+            onRenderBroken={onRenderBroken}
             onOpenAvatars={() => setAvatarsOpen(true)}
             onUploadPhoto={uploadPhoto}
             onShareLook={onShareLook}

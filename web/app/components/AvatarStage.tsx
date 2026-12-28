@@ -7,6 +7,7 @@ type Props = AvatarControls & {
   activeItem: Item | null; customPhoto: string | null;
   /** The rendered look on the stage: clickable and savable. */
   result: string | null; isMock: boolean;
+  onResultBroken: () => void;
   isLoading: boolean; error: string | null;
   onTryOn: () => void;
   onPrevAvatar: () => void; onNextAvatar: () => void;
@@ -14,7 +15,7 @@ type Props = AvatarControls & {
 };
 
 export default function AvatarStage({
-  activeItem, customPhoto, result, isMock, isLoading, error,
+  activeItem, customPhoto, result, isMock, onResultBroken, isLoading, error,
   avatars, activeAvatarId, onSelectAvatar, onRemoveAvatar, onOpenUploadModal, onTryOn,
   hasMoreAvatars, isLoadingMoreAvatars, onLoadMoreAvatars,
   onPrevAvatar, onNextAvatar, onSaveLook, onOpenLook, onShareLook,
@@ -96,7 +97,7 @@ export default function AvatarStage({
             </div>
           ) : result ? (
             <button onClick={onOpenLook} className="group absolute inset-0 h-full w-full" title="See the pieces in this look">
-              <img src={result} alt="Try-on result" className="h-full w-full object-cover" />
+              <img src={result} alt="Try-on result" onError={onResultBroken} className="h-full w-full object-cover" />
               <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white opacity-0 transition group-hover:opacity-100">Tap to see the pieces</span>
               {isMock && <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Mock</span>}
             </button>

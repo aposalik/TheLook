@@ -31,6 +31,7 @@ import {
   type WeatherContext,
 } from "@/lib/recommend";
 import { lookWithListPictures, withListPictures } from "@/lib/item-pictures";
+import { linksEndSoon } from "@/lib/list-refresh";
 import { postJson } from "@/lib/post-json";
 import type { AvatarFeedItem } from "@/lib/avatar-feed";
 import {
@@ -69,7 +70,18 @@ type FittingRoomProps = {
 };
 
 /** A finished try-on, with the pieces it was made from: the outfit can change while it renders. */
-export type Render = { image: string; path: string | null; mock: boolean; items: Item[] };
+export type Render = { image: string; path: string | null; mock: boolean; items: Item[]; signedAt: number };
+
+/** The link that comes with a try-on ends after an hour. This address leads to a new one each time. */
+function lastingImage({ image, path }: Render): string {
+  const id = path?.match(/([\w-]+)\.jpg$/)?.[1];
+  return id ? `/api/renders/${id}` : image;
+}
+
+/** The first link is the quickest, as long as it is valid. */
+function withWorkingLink(render: Render): Render {
+  return linksEndSoon(1, render.signedAt) ? { ...render, image: lastingImage(render) } : render;
+}
 
 function renderKey(avatarId: string | null, items: Item[]): string {
   return [avatarId, ...items.map((item) => item.id).sort()].join("|");
@@ -508,7 +520,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     const items = next.present;
     setOutfit(next);
     setActiveItem((current) => active ?? items.find((item) => item.id === current?.id) ?? items[0] ?? null);
-    setRender(rendersRef.current.get(renderKey(activeAvatarId, items)) ?? null);
+    const kept = rendersRef.current.get(renderKey(activeAvatarId, items));
+    setRender(kept ? withWorkingLink(kept) : null);
     setTryOnError(null);
     if (user) safeSetStorage(userKey(EQUIPPED_KEY, user.id), JSON.stringify(items.map(stripItemImages)));
   }
@@ -524,11 +537,16 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     showOutfit(recordOutfit(outfit, swapGarment(equipped, current.id, item)), item);
   }
 
-  /** Render links are signed for an hour, so a picture kept from earlier can stop loading. */
-  function dropExpiredRender() {
+  /** The picture on the stage didn't load: its link has ended, or the file is gone. */
+  function replaceBrokenRender() {
     if (!render) return;
+    const image = lastingImage(render);
+    if (render.image !== image) {
+      setRender({ ...render, image });
+      return;
+    }
     for (const [key, entry] of rendersRef.current) {
-      if (entry.image === render.image) rendersRef.current.delete(key);
+      if (entry.path === render.path) rendersRef.current.delete(key);
     }
     setRender(null);
     setTryOnError("That preview has expired. Tap Show on me to render it again.");
@@ -906,6 +924,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
         path: typeof data.renderPath === "string" ? data.renderPath : null,
         mock: Boolean(data.mock),
         items,
+        signedAt: Date.now(),
       };
       rendersRef.current.set(renderKey(activeAvatarId, items), next);
       setRender(next);
@@ -952,14 +971,13 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   /** The rendered outfit on the stage as a Look, or null when nothing has been rendered. */
   function renderedLook(): SavedLookFeedItem | null {
     if (!render) return null;
-    const { image, path } = render;
     const items = withListPictures(render.items, itemsById);
     // The stylist's title and roles only describe the outfit it suggested, not a later mix.
     const styled = currentLook && renderKey(null, currentLook.items) === renderKey(null, items) ? currentLook : null;
     return {
       id: crypto.randomUUID(),
-      image,
-      renderPath: path,
+      image: lastingImage(render), // Looks keeps it for longer than the first link may last.
+      renderPath: render.path,
       previewPath: null,
       outfitDocumentId: null,
       origin: "generated",
@@ -1054,7 +1072,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     if (!render) return;
     setIsExporting(true);
     try {
-      const blob = await imageToWebPBlob(render.image);
+      const blob = await imageToWebPBlob(withWorkingLink(render).image);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1076,7 +1094,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
   }, [isExporting, onExportAvailabilityChange, render]);
 
   function openCurrentLook() {
-    if (render) setDetailLook({ image: render.image, items: withListPictures(render.items, itemsById), label: "Your Look" });
+    if (render) setDetailLook({ image: withWorkingLink(render).image, items: withListPictures(render.items, itemsById), label: "Your Look" });
   }
   function cycleAvatar(dir: 1 | -1) {
     if (avatars.length < 2) return;
@@ -1111,7 +1129,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
           photoLoading={!avatarFeed.hydrated || (avatarFeed.loading && !avatars.length)}
           avatarControls={avatarControls}
           render={render}
-          onRenderExpired={dropExpiredRender}
+          onRenderBroken={replaceBrokenRender}
           onOpenLook={openCurrentLook}
           isTryOnLoading={isTryOnLoading}
           tryOnError={tryOnError}
@@ -1160,6 +1178,7 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
             activeItem={activeItem}
             customPhoto={customPhoto}
             result={render?.image ?? null}
+            onResultBroken={replaceBrokenRender}
             isMock={render?.mock ?? false}
             isLoading={isTryOnLoading}
             error={tryOnError}

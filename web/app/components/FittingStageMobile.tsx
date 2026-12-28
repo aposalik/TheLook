@@ -44,7 +44,7 @@ function TryOnWait({ pieces }: { pieces: number }) {
   );
 }
 
-function ResultImage({ render, onExpired }: { render: Render; onExpired: () => void }) {
+function ResultImage({ render, onBroken }: { render: Render; onBroken: () => void }) {
   const [loaded, setLoaded] = useState(false);
   return (
     <img
@@ -52,7 +52,7 @@ function ResultImage({ render, onExpired }: { render: Render; onExpired: () => v
       alt={`Try-on result: ${render.items.map((item) => item.title).join(", ")}`}
       draggable={false}
       onLoad={() => setLoaded(true)}
-      onError={onExpired}
+      onError={onBroken}
       className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 motion-reduce:transition-none ${loaded ? "opacity-100" : "opacity-0"}`}
     />
   );
@@ -71,7 +71,7 @@ export default function FittingStageMobile({
   onSelect,
   onSwipe,
   onOpenLook,
-  onRenderExpired,
+  onRenderBroken,
   onOpenAvatars,
   onUploadPhoto,
   onShareLook,
@@ -90,7 +90,7 @@ export default function FittingStageMobile({
   onSelect: (item: Item) => void;
   onSwipe: (direction: -1 | 1) => void;
   onOpenLook: () => void;
-  onRenderExpired: () => void;
+  onRenderBroken: () => void;
   onOpenAvatars: () => void;
   onUploadPhoto: () => void;
   onShareLook?: () => void;
@@ -182,7 +182,7 @@ export default function FittingStageMobile({
                 <img src={photo} alt="Your photo" draggable={false} className={`absolute inset-0 h-full w-full ${photoClass}`} />
                 {render && (
                   <button type="button" onClick={onOpenLook} aria-label="See the pieces in this look" className="absolute inset-0 h-full w-full">
-                    <ResultImage key={render.image} render={render} onExpired={onRenderExpired} />
+                    <ResultImage key={render.image} render={render} onBroken={onRenderBroken} />
                     {render.mock && <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Mock</span>}
                   </button>
                 )}
