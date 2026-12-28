@@ -18,6 +18,7 @@ import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import { createClient } from "@/lib/supabase/client";
+import { drawableSize, loadDrawable, releaseDrawable } from "@/lib/drawable";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent, type OutfitFeedbackSignal } from "@/lib/outfit-feedback";
 import type { LearningEventType } from "@/lib/studio/learning";
 
@@ -101,16 +102,15 @@ function stripLookImages(look: Look): Look {
 }
 
 async function imageToWebPBlob(source: string): Promise<Blob> {
-  const response = await fetch(source);
-  if (!response.ok) throw new Error("The active fitting-room image could not be loaded.");
-  const bitmap = await createImageBitmap(await response.blob());
+  const picture = await loadDrawable(source);
+  const { width, height } = drawableSize(picture);
   const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("WebP export is not supported by this browser.");
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
+  context.drawImage(picture, 0, 0);
+  releaseDrawable(picture);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("WebP export failed.")), "image/webp", 0.92));
 }
 
