@@ -27,6 +27,7 @@ import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
 import { useGarmentsInList, useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { downloadPicture } from "@/lib/download-picture";
 import { canvasWithListPictures } from "@/lib/item-pictures";
 import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
@@ -297,14 +298,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
     setExporting(true);
     try {
-      const blob = await drawPreview();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `thelook-outfit-${new Date().toISOString().slice(0, 10)}.webp`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("Clean WebP preview exported.");
+      downloadPicture(await drawPreview(), "thelook-outfit");
+      showToast("Image exported.");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Preview export failed.");
     } finally {

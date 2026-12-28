@@ -18,6 +18,7 @@ import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import { createClient } from "@/lib/supabase/client";
+import { downloadPicture } from "@/lib/download-picture";
 import { drawableSize, loadDrawable, releaseDrawable } from "@/lib/drawable";
 import { normalizeOutfitFeedback, type OutfitFeedbackEvent, type OutfitFeedbackSignal } from "@/lib/outfit-feedback";
 import type { LearningEventType } from "@/lib/studio/learning";
@@ -108,10 +109,10 @@ async function imageToWebPBlob(source: string): Promise<Blob> {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("WebP export is not supported by this browser.");
+  if (!context) throw new Error("Image export is not supported by this browser.");
   context.drawImage(picture, 0, 0);
   releaseDrawable(picture);
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("WebP export failed.")), "image/webp", 0.92));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Image export failed.")), "image/webp", 0.92));
 }
 
 /** Safe localStorage write that catches QuotaExceededError, clears transient caches, and avoids crashing */
@@ -1072,16 +1073,10 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     if (!render) return;
     setIsExporting(true);
     try {
-      const blob = await imageToWebPBlob(withWorkingLink(render).image);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `thelook-fitting-${new Date().toISOString().slice(0, 10)}.webp`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("Fitting Room WebP exported.");
+      downloadPicture(await imageToWebPBlob(withWorkingLink(render).image), "thelook-fitting");
+      showToast("Image exported.");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "WebP export failed.");
+      showToast(error instanceof Error ? error.message : "Image export failed.");
     } finally {
       setIsExporting(false);
     }
