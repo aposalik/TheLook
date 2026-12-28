@@ -299,11 +299,17 @@ export function useStudioPersistence({
     if (localTimerRef.current) clearTimeout(localTimerRef.current);
     localTimerRef.current = setTimeout(saveLocal, 750);
 
-    if (isVerifiedAccount && studioContentKey(next) !== cloudKeysRef.current.get(next.id) && syncStateRef.current !== "conflict") {
-      if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
-      setSyncState("unsaved");
-      setMessage("Unsaved changes");
-      cloudTimerRef.current = setTimeout(() => { void syncCloud(next).catch(() => {}); }, 2500);
+    if (isVerifiedAccount && syncStateRef.current !== "conflict") {
+      if (studioContentKey(next) !== cloudKeysRef.current.get(next.id)) {
+        if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+        setSyncState("unsaved");
+        setMessage("Unsaved changes");
+        cloudTimerRef.current = setTimeout(() => { void syncCloud(next).catch(() => {}); }, 2500);
+      } else if (syncStateRef.current === "unsaved" && !sentKeysRef.current.has(next.id)) {
+        // The edit was undone before it was sent.
+        setSyncState("saved");
+        setMessage("Saved to cloud");
+      }
     }
 
     return () => {
