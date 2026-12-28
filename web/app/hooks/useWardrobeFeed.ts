@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { linksEndSoon, loadPage, mergeRefresh, reloadPages, whileVisible } from "@/lib/list-refresh";
 import type { Item } from "@/lib/recommend";
 import { WARDROBE_FEED_MAX_PAGE_SIZE, WARDROBE_FEED_PAGE_SIZE, type WardrobeFeedPage } from "@/lib/wardrobe-feed";
@@ -211,4 +211,21 @@ export function useWardrobeFeed(userId: string | null | undefined) {
   }, [userId]);
 
   return { ...state, loadMore, refresh, mutate };
+}
+
+/**
+ * Loads further pages until the list has every garment in use. Suggestions and saved outfits can hold
+ * older garments than the first page does, and only the list has a link that still works.
+ */
+export function useGarmentsInList(feed: ReturnType<typeof useWardrobeFeed>, inUse: Item[], active = true): void {
+  const { items, hydrated, hasMore, loading, loadingMore, error, loadMore } = feed;
+  const missing = useMemo(() => {
+    const listed = new Set(items.map((item) => item.id));
+    return inUse.some((item) => item.source === "user" && !listed.has(item.id));
+  }, [inUse, items]);
+  const loadNext = active && missing && hydrated && hasMore && !loading && !loadingMore && !error;
+
+  useEffect(() => {
+    if (loadNext) void loadMore();
+  }, [loadMore, loadNext]);
 }

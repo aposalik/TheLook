@@ -26,7 +26,7 @@ import { useAuth } from "@/app/components/auth/AuthProvider";
 import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
-import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { useGarmentsInList, useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
 import { canvasWithListPictures } from "@/lib/item-pictures";
 import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
@@ -143,6 +143,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     () => canvasWithListPictures(savedEditor, new Map(wardrobe.map((item) => [item.id, item]))),
     [savedEditor, wardrobe],
   );
+  const onCanvas = useMemo(() => savedEditor.present.nodes.map((node) => node.item), [savedEditor.present.nodes]);
+  useGarmentsInList(wardrobeFeed, onCanvas, active);
 
   const persistence = useStudioPersistence({
     userId: user?.id ?? null,

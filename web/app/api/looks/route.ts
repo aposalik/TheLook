@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import catalog from "@/data/catalog.json";
 import { createClient } from "@/lib/supabase/server";
 import { dbInsertSavedLook } from "@/lib/db";
+import { lookWithListPictures } from "@/lib/item-pictures";
 import { signedUrls } from "@/lib/storage";
+import { withFreshPictures } from "@/lib/tryon-plan";
 import { validateOutfitCandidate, type Item } from "@/lib/recommend";
 import { recordLearningEvent } from "@/lib/studio/server-learning";
 import {
@@ -17,6 +20,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const CATALOG_IDS = new Set((catalog as Item[]).map((item) => item.id));
 
 const PRIVATE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
@@ -75,15 +80,19 @@ export async function GET(request: NextRequest) {
       const renderPath = healedPaths.get(row.id) ?? row.render_path;
       return !renderPath && row.preview_path ? [row.preview_path] : [];
     });
-    const [renderUrls, previewUrls] = await Promise.all([
+    // Looks are stored without garment pictures, and the browser only knows the garments it has loaded.
+    const garments = rows.flatMap((row) => (row.saved_look_items ?? []).map((entry) => entry.item_snapshot));
+    const [renderUrls, previewUrls, garmentsWithPictures] = await Promise.all([
       signedUrls("renders", [...new Set(renderPaths)]).catch(() => new Map<string, string>()),
       signedUrls("look-previews", [...new Set(previewPaths)]).catch(() => new Map<string, string>()),
+      withFreshPictures(garments, userId, CATALOG_IDS, (paths) => signedUrls("wardrobe", [...new Set(paths)])).catch(() => garments),
     ]);
+    const garmentsById = new Map(garmentsWithPictures.map((item) => [item.id, item]));
     const looks = rows.map((row) => {
       const healedPath = healedPaths.get(row.id) ?? null;
       const renderPath = healedPath ?? row.render_path;
       const image = renderPath ? (renderUrls.get(renderPath) ?? "") : (row.preview_path ? (previewUrls.get(row.preview_path) ?? "") : "");
-      return savedLookFeedRowToItem(row, image, healedPath);
+      return lookWithListPictures(savedLookFeedRowToItem(row, image, healedPath), garmentsById);
     });
     const page: SavedLookFeedPage = {
       looks,

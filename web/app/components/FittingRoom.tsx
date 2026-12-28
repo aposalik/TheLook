@@ -13,7 +13,7 @@ import { useBackDismiss } from "../hooks/useBackDismiss";
 import { useIsPhone } from "../hooks/useIsPhone";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useAvatarFeed } from "../hooks/useAvatarFeed";
-import { useWardrobeFeed } from "../hooks/useWardrobeFeed";
+import { useGarmentsInList, useWardrobeFeed } from "../hooks/useWardrobeFeed";
 import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
@@ -180,6 +180,8 @@ const FittingRoom = forwardRef<FittingRoomHandle, FittingRoomProps>(function Fit
     () => suggestedLooks.map((look) => lookWithListPictures(look, itemsById)),
     [itemsById, suggestedLooks],
   );
+  const inUse = useMemo(() => [...outfit.present, ...suggestedLooks.flatMap((look) => look.items)], [outfit.present, suggestedLooks]);
+  useGarmentsInList(wardrobeFeed, inUse);
   const savedLooks = useMemo<SavedLook[]>(
     () => savedLooksFeed.looks.map((look) => lookWithListPictures({ ...look, items: look.items ?? [] }, itemsById)),
     [itemsById, savedLooksFeed.looks],
