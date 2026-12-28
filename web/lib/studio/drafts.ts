@@ -14,6 +14,8 @@ export type StudioDraftRecord = {
   documentId: string;
   savedAt: string;
   document: OutfitStudioDocument;
+  /** The content key of a cloud save that was sent but not answered yet. */
+  sentKey?: string;
 };
 
 let databasePromise: Promise<IDBDatabase> | null = null;
@@ -86,11 +88,13 @@ function openDatabase(): Promise<IDBDatabase> {
   return databasePromise;
 }
 
-export async function saveStudioDraft(document: OutfitStudioDocument): Promise<StudioDraftRecord> {
-  const record = createDraftRecord(document);
+export async function saveStudioDraft(document: OutfitStudioDocument, sentKey?: string): Promise<StudioDraftRecord> {
+  const record = { ...createDraftRecord(document), sentKey };
   const database = await openDatabase();
   const transaction = database.transaction(DRAFT_STORE, "readwrite");
   transaction.objectStore(DRAFT_STORE).put(record);
+  // Without this the browser waits for the page once more, and drops the write if the page is closing.
+  transaction.commit();
   await transactionComplete(transaction);
   return record;
 }
@@ -120,6 +124,43 @@ export async function listStudioDrafts(ownerId: string): Promise<StudioDraftReco
 export async function loadLatestStudioDraft(ownerId: string): Promise<OutfitStudioDocument | null> {
   const records = await listStudioDrafts(ownerId);
   return records.find((record) => record.document.status !== "archived")?.document ?? null;
+}
+
+/** The part of an outfit that only a cloud save changes. */
+export function studioVersion({ revision, status, createdAt }: OutfitStudioDocument) {
+  return { revision, status, createdAt };
+}
+
+/** The same text for the same outfit. The database trims the title and returns some fields in its own order. */
+export function studioContentKey(document: OutfitStudioDocument): string {
+  const { title, aspectRatio, background, templateId, planning, nodes } = document;
+  return JSON.stringify([
+    title.trim(), aspectRatio, background.type, background.value, templateId,
+    planning.occasion, planning.date, planning.notes,
+    // The item id already says which garment it is.
+    nodes.map((node) => ({ ...node, itemSnapshot: undefined })),
+  ]);
+}
+
+/** One entry per outfit, newest first. A draft on the cloud's own version holds that version plus later edits. */
+export function mergeStudioDocuments(
+  drafts: Pick<StudioDraftRecord, "document" | "sentKey">[],
+  cloud: OutfitStudioDocument[],
+): OutfitStudioDocument[] {
+  const merged = new Map(cloud.map((document) => [document.id, document]));
+  for (const { document, sentKey } of drafts) {
+    const saved = merged.get(document.id);
+    const savedKey = saved && studioContentKey(saved);
+    if (saved && (savedKey === sentKey || savedKey === studioContentKey(document))) {
+      // This device's own save arrived after all, so the draft only misses its version number.
+      merged.set(document.id, { ...document, ...studioVersion(saved) });
+    } else if (!saved || document.revision === saved.revision || Date.parse(document.updatedAt) > Date.parse(saved.updatedAt)) {
+      merged.set(document.id, document);
+    }
+  }
+  return [...merged.values()]
+    .filter((document) => document.status !== "archived")
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
 export async function deleteStudioDraft(ownerId: string, documentId: string): Promise<void> {
