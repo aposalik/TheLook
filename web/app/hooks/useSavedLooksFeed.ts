@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { SavedLookFeedItem, SavedLookFeedPage } from "@/lib/saved-looks-feed";
+import { linksEndSoon, loadPage, mergeRefresh, reloadPages, whileVisible } from "@/lib/list-refresh";
+import {
+  SAVED_LOOKS_FEED_MAX_PAGE_SIZE,
+  SAVED_LOOKS_FEED_PAGE_SIZE,
+  type SavedLookFeedItem,
+  type SavedLookFeedPage,
+} from "@/lib/saved-looks-feed";
 import {
   isSavedLooksFeedFresh,
   mergeSavedLooks,
@@ -12,6 +18,7 @@ import {
   type SavedLooksFeedCacheRecord,
 } from "@/lib/saved-looks-feed-cache";
 
+const FEED_PATH = "/api/looks";
 const LEGACY_LOOKS_PREFIX = "thelook_looks:";
 
 type SavedLooksFeedState = SavedLooksFeedCacheRecord & {
@@ -35,7 +42,11 @@ const EMPTY_STATE: SavedLooksFeedState = {
 
 const states = new Map<string, SavedLooksFeedState>();
 const listeners = new Map<string, Set<() => void>>();
-const requests = new Map<string, Promise<void>>();
+/** One request per person at a time: a refresh and the next page would overwrite each other. */
+const requests = new Map<string, { more: boolean; done: Promise<void> }>();
+
+/** A look carries no sign of being saved, so a new one gets a minute to reach the server. */
+const isSaved = (look: SavedLookFeedItem) => Date.now() - look.createdAt > 60_000;
 
 function getState(userId: string): SavedLooksFeedState {
   return states.get(userId) ?? EMPTY_STATE;
@@ -84,42 +95,41 @@ function hydrate(userId: string): SavedLooksFeedState {
   return next;
 }
 
-async function requestPage(userId: string, offset: number, force = false): Promise<void> {
-  const requestKey = `${userId}:${offset}`;
-  const existing = requests.get(requestKey);
-  if (existing) return existing;
+async function requestPage(userId: string, more = false, force = false): Promise<void> {
+  const running = requests.get(userId);
+  if (running) {
+    await running.done;
+    // Everyone who asked for the same thing meanwhile shares the answer.
+    return running.more === more ? undefined : requestPage(userId, more, force);
+  }
 
   const current = hydrate(userId);
-  if (offset === 0 && !force && isSavedLooksFeedFresh(current)) return;
-  if (offset > 0 && !current.hasMore) return;
+  if (!more && !force && isSavedLooksFeedFresh(current)) return;
+  const offset = more ? current.nextOffset : 0;
+  if (offset === null || (more && !current.hasMore)) return;
+
   setState(userId, (state) => ({
     ...state,
-    loading: offset === 0 && state.looks.length === 0,
-    loadingMore: offset > 0,
+    loading: !more && state.looks.length === 0,
+    loadingMore: more,
     error: null,
   }));
 
-  const promise = (async () => {
+  const done = (async () => {
     try {
-      const response = await fetch(`/api/looks?offset=${offset}&limit=24`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(body.error ?? `Saved Looks feed failed (${response.status}).`);
-      }
-      const page = await response.json() as SavedLookFeedPage;
+      const pages = more
+        ? [await loadPage<SavedLookFeedPage>(FEED_PATH, offset, SAVED_LOOKS_FEED_PAGE_SIZE)]
+        : await reloadPages<SavedLookFeedPage>(FEED_PATH, current.looks.length, SAVED_LOOKS_FEED_PAGE_SIZE, SAVED_LOOKS_FEED_MAX_PAGE_SIZE);
+      const received = pages.flatMap((page) => page.looks);
+      const last = pages[pages.length - 1]!;
       setState(userId, (state) => {
-        const cachedTail = offset === 0 && page.hasMore ? state.looks.slice(page.looks.length) : [];
+        const { waiting, stored } = mergeRefresh(current.looks, state.looks, received, isSaved);
         return {
           ...state,
-          looks: offset === 0
-            ? mergeSavedLooks([], [...page.looks, ...cachedTail])
-            : mergeSavedLooks(state.looks, page.looks),
-          nextOffset: page.nextOffset,
-          hasMore: page.hasMore,
-          updatedAt: Date.now(),
+          looks: more ? mergeSavedLooks(state.looks, received) : [...waiting, ...stored],
+          nextOffset: last.nextOffset,
+          hasMore: last.hasMore,
+          updatedAt: more ? state.updatedAt : Date.now(), // The oldest links decide.
           loading: false,
           loadingMore: false,
           error: null,
@@ -135,11 +145,18 @@ async function requestPage(userId: string, offset: number, force = false): Promi
         error: error instanceof Error ? error.message : String(error),
       }));
     } finally {
-      requests.delete(requestKey);
+      requests.delete(userId);
     }
   })();
-  requests.set(requestKey, promise);
-  return promise;
+
+  requests.set(userId, { more, done });
+  return done;
+}
+
+/** Asks for new links before the old ones end, and again for a list that failed to load. */
+function renew(userId: string): void {
+  const { looks, updatedAt, error } = getState(userId);
+  if (error !== null || linksEndSoon(looks.length, updatedAt)) void requestPage(userId, false, true);
 }
 
 export function updateSavedLooksFeed(userId: string, updater: (looks: SavedLookFeedItem[]) => SavedLookFeedItem[]): void {
@@ -170,22 +187,23 @@ export function useSavedLooksFeed(userId: string | null | undefined) {
     }
     userListeners.add(subscription);
     queueMicrotask(() => { if (active) subscription(); });
-    void requestPage(userId, 0);
+    void requestPage(userId);
+    const stopRenewing = whileVisible(() => renew(userId));
     return () => {
       active = false;
+      stopRenewing();
       userListeners?.delete(subscription);
       if (userListeners?.size === 0) listeners.delete(userId);
     };
   }, [userId]);
 
   const loadMore = useCallback(async () => {
-    if (!userId) return;
-    const current = hydrate(userId);
-    if (current.nextOffset !== null) await requestPage(userId, current.nextOffset);
+    // On a list that never loaded, the next page is the first one.
+    if (userId) await requestPage(userId, hydrate(userId).nextOffset !== 0);
   }, [userId]);
 
   const refresh = useCallback(async () => {
-    if (userId) await requestPage(userId, 0, true);
+    if (userId) await requestPage(userId, false, true);
   }, [userId]);
 
   const mutate = useCallback((updater: (looks: SavedLookFeedItem[]) => SavedLookFeedItem[]) => {

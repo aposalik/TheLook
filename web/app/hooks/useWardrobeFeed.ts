@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { linksEndSoon, loadPage, mergeRefresh, reloadPages, whileVisible } from "@/lib/list-refresh";
 import type { Item } from "@/lib/recommend";
-import type { WardrobeFeedPage } from "@/lib/wardrobe-feed";
+import { WARDROBE_FEED_MAX_PAGE_SIZE, WARDROBE_FEED_PAGE_SIZE, type WardrobeFeedPage } from "@/lib/wardrobe-feed";
 import {
   isWardrobeFeedFresh,
   mergeWardrobeFeedItems,
@@ -13,6 +14,7 @@ import {
   type WardrobeFeedCacheRecord,
 } from "@/lib/wardrobe-feed-cache";
 
+const FEED_PATH = "/api/wardrobe/feed";
 const LEGACY_WARDROBE_PREFIX = "thelook_wardrobe:";
 
 type WardrobeFeedState = WardrobeFeedCacheRecord & {
@@ -36,7 +38,11 @@ const EMPTY_STATE: WardrobeFeedState = {
 
 const states = new Map<string, WardrobeFeedState>();
 const listeners = new Map<string, Set<() => void>>();
-const requests = new Map<string, Promise<void>>();
+/** One request per person at a time: a refresh and the next page would overwrite each other. */
+const requests = new Map<string, { more: boolean; done: Promise<void> }>();
+
+/** The server knows a garment once its picture is uploaded. */
+const isSaved = (item: Item) => !item.image.startsWith("data:image/");
 
 function getState(userId: string): WardrobeFeedState {
   return states.get(userId) ?? EMPTY_STATE;
@@ -89,49 +95,41 @@ function hydrate(userId: string): WardrobeFeedState {
   return next;
 }
 
-async function requestPage(userId: string, offset: number, force = false): Promise<void> {
-  const requestKey = `${userId}:${offset}`;
-  const existingRequest = requests.get(requestKey);
-  if (existingRequest) return existingRequest;
+async function requestPage(userId: string, more = false, force = false): Promise<void> {
+  const running = requests.get(userId);
+  if (running) {
+    await running.done;
+    // Everyone who asked for the same thing meanwhile shares the answer.
+    return running.more === more ? undefined : requestPage(userId, more, force);
+  }
 
   const current = hydrate(userId);
-  if (offset === 0 && !force && isWardrobeFeedFresh(current)) return;
-  if (offset > 0 && !current.hasMore) return;
+  if (!more && !force && isWardrobeFeedFresh(current)) return;
+  const offset = more ? current.nextOffset : 0;
+  if (offset === null || (more && !current.hasMore)) return;
 
   setState(userId, (state) => ({
     ...state,
-    loading: offset === 0 && state.items.length === 0,
-    loadingMore: offset > 0,
+    loading: !more && state.items.length === 0,
+    loadingMore: more,
     error: null,
   }));
 
-  const promise = (async () => {
+  const done = (async () => {
     try {
-      const response = await fetch(`/api/wardrobe/feed?offset=${offset}&limit=36`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(body.error ?? `Wardrobe feed failed (${response.status}).`);
-      }
-      const page = await response.json() as WardrobeFeedPage;
+      const pages = more
+        ? [await loadPage<WardrobeFeedPage>(FEED_PATH, offset, WARDROBE_FEED_PAGE_SIZE)]
+        : await reloadPages<WardrobeFeedPage>(FEED_PATH, current.items.length, WARDROBE_FEED_PAGE_SIZE, WARDROBE_FEED_MAX_PAGE_SIZE);
+      const received = pages.flatMap((page) => page.items);
+      const last = pages[pages.length - 1]!;
       setState(userId, (state) => {
-        const localOnly = offset === 0
-          ? state.items.filter((item) => item.image.startsWith("data:image/") && !page.items.some((serverItem) => serverItem.id === item.id))
-          : [];
-        const cachedTail = offset === 0 && page.hasMore
-          ? state.items.filter((item) => !item.image.startsWith("data:image/")).slice(page.items.length)
-          : [];
-        const items = offset === 0
-          ? mergeWardrobeFeedItems(localOnly, [...page.items, ...cachedTail])
-          : mergeWardrobeFeedItems(state.items, page.items);
+        const { waiting, stored } = mergeRefresh(current.items, state.items, received, isSaved);
         return {
           ...state,
-          items,
-          nextOffset: page.nextOffset,
-          hasMore: page.hasMore,
-          updatedAt: Date.now(),
+          items: more ? mergeWardrobeFeedItems(state.items, received) : [...waiting, ...stored],
+          nextOffset: last.nextOffset,
+          hasMore: last.hasMore,
+          updatedAt: more ? state.updatedAt : Date.now(), // The oldest links decide.
           loading: false,
           loadingMore: false,
           error: null,
@@ -147,12 +145,18 @@ async function requestPage(userId: string, offset: number, force = false): Promi
         error: error instanceof Error ? error.message : String(error),
       }));
     } finally {
-      requests.delete(requestKey);
+      requests.delete(userId);
     }
   })();
 
-  requests.set(requestKey, promise);
-  return promise;
+  requests.set(userId, { more, done });
+  return done;
+}
+
+/** Asks for new links before the old ones end, and again for a list that failed to load. */
+function renew(userId: string): void {
+  const { items, updatedAt, error } = getState(userId);
+  if (error !== null || linksEndSoon(items.length, updatedAt)) void requestPage(userId, false, true);
 }
 
 export function peekWardrobeFeed(userId: string): Item[] {
@@ -187,22 +191,23 @@ export function useWardrobeFeed(userId: string | null | undefined) {
     }
     userListeners.add(subscription);
     queueMicrotask(() => { if (active) subscription(); });
-    void requestPage(userId, 0);
+    void requestPage(userId);
+    const stopRenewing = whileVisible(() => renew(userId));
     return () => {
       active = false;
+      stopRenewing();
       userListeners?.delete(subscription);
       if (userListeners?.size === 0) listeners.delete(userId);
     };
   }, [userId]);
 
   const loadMore = useCallback(async () => {
-    if (!userId) return;
-    const current = hydrate(userId);
-    if (current.nextOffset !== null) await requestPage(userId, current.nextOffset);
+    // On a list that never loaded, the next page is the first one.
+    if (userId) await requestPage(userId, hydrate(userId).nextOffset !== 0);
   }, [userId]);
 
   const refresh = useCallback(async () => {
-    if (userId) await requestPage(userId, 0, true);
+    if (userId) await requestPage(userId, false, true);
   }, [userId]);
 
   const mutate = useCallback((updater: (items: Item[]) => Item[]) => {
