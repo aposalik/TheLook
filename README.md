@@ -394,12 +394,19 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### 5. Deploy to Vercel
 
-The live app runs at [thelook-murex.vercel.app](https://thelook-murex.vercel.app).
+The live app runs at [thelook-murex.vercel.app](https://thelook-murex.vercel.app). Vercel is connected to this repository:
+
+- **A merge into `main` goes live by itself.** Vercel doesn't wait for CI, so merge only when the checks are green.
+- **New migrations come first.** Apply them to the hosted database before merging, because the merge deploys the code that needs them.
+- **Every push to another branch gets a preview.** Previews use the live database and need a Vercel login. Google sign-in doesn't work there, because Supabase only sends people back to the live site or `localhost:3000`.
+- **To go back one version**, run `vercel rollback <deployment>`. Merges then stop going live until you run `vercel promote <deployment>`.
+- **To deploy by hand**, run `vercel deploy` (preview) or `vercel deploy --prod` from the repository root. This uploads the files on your computer, so check out the latest `main` first.
+
+What the project needs:
 
 - **Project settings**: root directory `web`, framework Next.js, function region `icn1` (Seoul), next to the Supabase database. Change the function region if the database moves.
 - **Environment**: set the variables from step 2 for Production and Preview. Use `ADMIN_USER_IDS` instead of `ADMIN_EMAILS`.
 - **Try-on**: `MOCK=1` keeps try-on in preview mode. For real renders, add `PERFECTCORP_KEY`, remove `MOCK`, and redeploy.
-- **Manual deploy**: run `vercel deploy` (preview) or `vercel deploy --prod` from the repository root.
 
 Vercel rejects function requests and responses over 4.5 MB, so routes that accept or return images must keep them smaller than that.
 

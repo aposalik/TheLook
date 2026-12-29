@@ -30,6 +30,7 @@ npm run dev                          # http://localhost:3000
    gh pr create --fill          # add "Closes #<issue-number>" in the body
    ```
 5. A reviewer reads the diff, requests changes or approves, then **squash-merges**. Delete the branch.
+   The merge goes live by itself, so wait for green checks and apply new migrations first ([details](README.md#5-deploy-to-vercel)).
 
 ## Rules
 - `main` always runs. Don't merge anything that breaks `npm run build`.

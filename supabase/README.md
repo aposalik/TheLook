@@ -47,7 +47,7 @@ supabase test db
 
 The tests in `tests/database` cover RLS, quotas, public links, and the calendar. CI applies every migration to an empty database and runs them.
 
-These commands only touch the local database. Apply migrations to the hosted project before deploying the app version that needs them.
+These commands only touch the local database. Apply migrations to the hosted project before merging the code that needs them, because a merge into `main` deploys the app.
 
 ## Dashboard configuration required later
 
