@@ -1,8 +1,10 @@
 import { localToday } from "./planned-outfits";
 
-/** Safari can't write WebP and makes a PNG instead, so the ending follows the file. */
+/** Safari can't write WebP, so its exports are a PNG or a JPEG and the ending follows the file. */
+const ENDINGS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg" };
+
 export function pictureFileName(name: string, type: string, now = new Date()): string {
-  return `${name}-${localToday(now)}.${type === "image/png" ? "png" : "webp"}`;
+  return `${name}-${localToday(now)}.${ENDINGS[type] ?? "webp"}`;
 }
 
 export function downloadPicture(picture: Blob, name: string): void {
