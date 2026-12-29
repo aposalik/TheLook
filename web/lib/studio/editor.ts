@@ -127,6 +127,16 @@ export function addGarment(
   });
 }
 
+/** Puts garments that were added while this outfit was still loading on top of it, as one undo step. */
+export function addEarlyGarments(state: StudioEditorState, early: StudioSnapshot): StudioEditorState {
+  const nodes = [...state.present.nodes, ...normalizeOrder(early.nodes)].slice(0, MAX_STUDIO_NODES);
+  if (nodes.length === state.present.nodes.length) return state;
+  return commit(state, {
+    nodes: nodes.map((node, zIndex) => ({ ...node, zIndex })),
+    selectedNodeId: early.selectedNodeId,
+  });
+}
+
 /** Swap the garment on a node in place. Allowed on locked nodes: a lock protects the layout, which does not change. */
 export function replaceGarment(state: StudioEditorState, id: string, item: Item): StudioEditorState {
   const target = state.present.nodes.find((node) => node.id === id);
