@@ -14,6 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Vercel finds both jobs by name and waits for them before a merge goes live.
+  # After renaming one, update the project's Deployment Checks too.
   web:
     name: Lint, typecheck, test, and build
     runs-on: ubuntu-latest
