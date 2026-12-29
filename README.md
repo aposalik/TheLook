@@ -396,12 +396,13 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 The live app runs at [thelook-murex.vercel.app](https://thelook-murex.vercel.app). Vercel is connected to this repository:
 
-- **A merge into `main` goes live by itself** once the build and both CI jobs pass. If one of them fails, the site keeps the version it had.
+- **A merge into `main` goes live by itself** once the build and both CI jobs pass. If one of them fails, the site keeps the version it had. If the job passes on a re-run, that version goes live after all, unless a newer one is live already.
 - **Vercel finds the CI jobs by name.** After renaming one in `ci.yml`, change it in the project's Deployment Checks too, or new versions stop going live.
 - **New migrations come first.** Apply them to the hosted database before merging, because the merge deploys the code that needs them.
 - **Every push to another branch gets a preview.** Previews use the live database and need a Vercel login. Google sign-in doesn't work there, because Supabase only sends people back to the live site or `localhost:3000`.
 - **To go back one version**, run `vercel rollback <deployment>`. Merges then stop going live until you run `vercel promote <deployment>`.
-- **To deploy by hand**, run `vercel deploy` (preview) or `vercel deploy --prod` from the repository root. This uploads the files on your computer, so check out the latest `main` first.
+- **To deploy by hand**, run `vercel deploy` (preview) or `vercel deploy --prod` from the repository root. This uploads the files on your computer, so check out the latest `main` first. CI results don't count for a hand deploy, so Vercel holds a production one until you run `vercel promote <deployment>`.
+- **To skip the wait in an emergency**, run `vercel promote <deployment>` with the version that is waiting.
 
 What the project needs:
 
