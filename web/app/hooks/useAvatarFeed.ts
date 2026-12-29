@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { AvatarFeedItem, AvatarFeedPage } from "@/lib/avatar-feed";
+import { AVATAR_FEED_MAX_PAGE_SIZE, AVATAR_FEED_PAGE_SIZE, type AvatarFeedItem, type AvatarFeedPage } from "@/lib/avatar-feed";
 import {
   avatarFeedCacheKey,
   isAvatarFeedFresh,
@@ -11,7 +11,9 @@ import {
   AVATAR_FEED_CACHE_VERSION,
   type AvatarFeedCacheRecord,
 } from "@/lib/avatar-feed-cache";
+import { linksEndSoon, loadPage, mergeRefresh, reloadPages, whileVisible } from "@/lib/list-refresh";
 
+const FEED_PATH = "/api/avatar/feed";
 const LEGACY_AVATAR_PREFIX = "thelook_avatars:";
 
 type AvatarFeedState = AvatarFeedCacheRecord & {
@@ -35,7 +37,11 @@ const EMPTY_STATE: AvatarFeedState = {
 
 const states = new Map<string, AvatarFeedState>();
 const listeners = new Map<string, Set<() => void>>();
-const requests = new Map<string, Promise<void>>();
+/** One request per person at a time: a refresh and the next page would overwrite each other. */
+const requests = new Map<string, { more: boolean; done: Promise<void> }>();
+
+/** The server knows a photo once it is uploaded. */
+const isSaved = (item: AvatarFeedItem) => !item.url.startsWith("data:image/");
 
 function getState(userId: string): AvatarFeedState {
   return states.get(userId) ?? EMPTY_STATE;
@@ -92,49 +98,41 @@ function hydrate(userId: string): AvatarFeedState {
   return next;
 }
 
-async function requestPage(userId: string, offset: number, force = false): Promise<void> {
-  const requestKey = `${userId}:${offset}`;
-  const existingRequest = requests.get(requestKey);
-  if (existingRequest) return existingRequest;
+async function requestPage(userId: string, more = false, force = false): Promise<void> {
+  const running = requests.get(userId);
+  if (running) {
+    await running.done;
+    // Everyone who asked for the same thing meanwhile shares the answer.
+    return running.more === more ? undefined : requestPage(userId, more, force);
+  }
 
   const current = hydrate(userId);
-  if (offset === 0 && !force && isAvatarFeedFresh(current)) return;
-  if (offset > 0 && !current.hasMore) return;
+  if (!more && !force && isAvatarFeedFresh(current)) return;
+  const offset = more ? current.nextOffset : 0;
+  if (offset === null || (more && !current.hasMore)) return;
 
   setState(userId, (state) => ({
     ...state,
-    loading: offset === 0 && state.items.length === 0,
-    loadingMore: offset > 0,
+    loading: !more && state.items.length === 0,
+    loadingMore: more,
     error: null,
   }));
 
-  const promise = (async () => {
+  const done = (async () => {
     try {
-      const response = await fetch(`/api/avatar/feed?offset=${offset}&limit=24`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(body.error ?? `Avatar feed failed (${response.status}).`);
-      }
-      const page = await response.json() as AvatarFeedPage;
+      const pages = more
+        ? [await loadPage<AvatarFeedPage>(FEED_PATH, offset, AVATAR_FEED_PAGE_SIZE)]
+        : await reloadPages<AvatarFeedPage>(FEED_PATH, current.items.length, AVATAR_FEED_PAGE_SIZE, AVATAR_FEED_MAX_PAGE_SIZE);
+      const received = pages.flatMap((page) => page.items);
+      const last = pages[pages.length - 1]!;
       setState(userId, (state) => {
-        const localOnly = offset === 0
-          ? state.items.filter((item) => item.url.startsWith("data:image/") && !page.items.some((serverItem) => serverItem.id === item.id))
-          : [];
-        const cachedTail = offset === 0 && page.hasMore
-          ? state.items.filter((item) => !item.url.startsWith("data:image/")).slice(page.items.length)
-          : [];
-        const items = offset === 0
-          ? mergeAvatarFeedItems(localOnly, [...page.items, ...cachedTail])
-          : mergeAvatarFeedItems(state.items, page.items);
+        const { waiting, stored } = mergeRefresh(current.items, state.items, received, isSaved);
         return {
           ...state,
-          items,
-          nextOffset: page.nextOffset,
-          hasMore: page.hasMore,
-          updatedAt: Date.now(),
+          items: more ? mergeAvatarFeedItems(state.items, received) : [...stored, ...waiting],
+          nextOffset: last.nextOffset,
+          hasMore: last.hasMore,
+          updatedAt: more ? state.updatedAt : Date.now(), // The oldest links decide.
           loading: false,
           loadingMore: false,
           error: null,
@@ -150,12 +148,18 @@ async function requestPage(userId: string, offset: number, force = false): Promi
         error: error instanceof Error ? error.message : String(error),
       }));
     } finally {
-      requests.delete(requestKey);
+      requests.delete(userId);
     }
   })();
 
-  requests.set(requestKey, promise);
-  return promise;
+  requests.set(userId, { more, done });
+  return done;
+}
+
+/** Asks for new links before the old ones end, and again for a list that failed to load. */
+function renew(userId: string): void {
+  const { items, updatedAt, error } = getState(userId);
+  if (error !== null || linksEndSoon(items.length, updatedAt)) void requestPage(userId, false, true);
 }
 
 export function peekAvatarFeed(userId: string): AvatarFeedItem[] {
@@ -190,22 +194,23 @@ export function useAvatarFeed(userId: string | null | undefined, remote = true) 
     }
     userListeners.add(subscription);
     queueMicrotask(() => { if (active) subscription(); });
-    if (remote) void requestPage(userId, 0);
+    if (remote) void requestPage(userId);
+    const stopRenewing = remote ? whileVisible(() => renew(userId)) : undefined;
     return () => {
       active = false;
+      stopRenewing?.();
       userListeners?.delete(subscription);
       if (userListeners?.size === 0) listeners.delete(userId);
     };
   }, [remote, userId]);
 
   const loadMore = useCallback(async () => {
-    if (!userId || !remote) return;
-    const current = hydrate(userId);
-    if (current.nextOffset !== null) await requestPage(userId, current.nextOffset);
+    // On a list that never loaded, the next page is the first one.
+    if (userId && remote) await requestPage(userId, hydrate(userId).nextOffset !== 0);
   }, [remote, userId]);
 
   const refresh = useCallback(async () => {
-    if (userId && remote) await requestPage(userId, 0, true);
+    if (userId && remote) await requestPage(userId, false, true);
   }, [remote, userId]);
 
   const mutate = useCallback((updater: (items: AvatarFeedItem[]) => AvatarFeedItem[]) => {

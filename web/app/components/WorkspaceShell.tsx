@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import type { Item, Look } from "@/lib/recommend";
-import type { SavedLookFeedItem } from "@/lib/saved-looks-feed";
 import { useAuth } from "./auth/AuthProvider";
 import AuthDialog from "./auth/AuthDialog";
 import FittingRoom, { type FittingRoomHandle } from "./FittingRoom";
@@ -19,6 +18,7 @@ import { useSavedLooksFeed } from "../hooks/useSavedLooksFeed";
 import { useSoundEffects } from "../hooks/useSoundEffects";
 import { useWardrobeFeed } from "../hooks/useWardrobeFeed";
 import type { StudioLookSeed } from "../hooks/useStudioPersistence";
+import { lookWithListPictures } from "@/lib/item-pictures";
 import { workspaceModeFromPath, workspacePath, workspaceToolFromParam, type WorkspaceTool } from "@/lib/workspace";
 
 const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
@@ -26,14 +26,9 @@ const LOCATION_PROMPT_KEY = "thelook_location_weather_enabled";
 type OpenTool = { tool: WorkspaceTool; lookId: string | null };
 type ExportState = { available: boolean; busy: boolean };
 
-function hydrateItem(item: Item, byId: Map<string, Item>): Item {
-  if (item.image) return item;
-  const hydrated = byId.get(item.id);
-  return hydrated?.image ? { ...item, image: hydrated.image } : item;
-}
-
-function toSavedLook(look: SavedLookFeedItem, byId: Map<string, Item>): SavedLook {
-  return { ...look, items: look.items.map((item) => hydrateItem(item, byId)) };
+/** Marks the pictures that failed to load, for every place that shows one. globals.css leaves those empty. */
+function markPicture({ target, type }: SyntheticEvent) {
+  if (target instanceof HTMLImageElement) target.toggleAttribute("data-failed", type === "error");
 }
 
 export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item[]; initialMode: ProductMode }) {
@@ -63,16 +58,10 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
     try { return window.localStorage.getItem(LOCATION_PROMPT_KEY) !== "false"; } catch { return true; }
   });
 
-  const hydrationItems = useMemo(() => {
-    const byId = new Map(catalog.map((item) => [item.id, item]));
-    wardrobeFeed.items.forEach((item) => byId.set(item.id, item));
-    return byId;
-  }, [catalog, wardrobeFeed.items]);
-
-  const savedLooks = useMemo(
-    () => savedLooksFeed.looks.map((look) => toSavedLook(look, hydrationItems)),
-    [hydrationItems, savedLooksFeed.looks],
-  );
+  const savedLooks = useMemo<SavedLook[]>(() => {
+    const itemsById = new Map([...catalog, ...wardrobeFeed.items].map((item) => [item.id, item]));
+    return savedLooksFeed.looks.map((look) => lookWithListPictures(look, itemsById));
+  }, [catalog, savedLooksFeed.looks, wardrobeFeed.items]);
 
   const changeMode = useCallback((next: ProductMode, replace = false) => {
     setMode(next);
@@ -181,7 +170,12 @@ export default function WorkspaceShell({ catalog, initialMode }: { catalog: Item
   const activeExport = mode === "studio" ? studioExport : fittingExport;
 
   return (
-    <div data-workspace className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden">
+    <div
+      data-workspace
+      onErrorCapture={markPicture}
+      onLoadCapture={markPicture}
+      className="min-h-screen bg-[#F7F5F0] max-md:flex max-md:h-dvh max-md:min-h-0 max-md:flex-col max-md:overflow-hidden"
+    >
       <TopBar
         mode={mode}
         onModeChange={(next) => changeMode(next)}

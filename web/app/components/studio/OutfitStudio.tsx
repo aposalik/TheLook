@@ -26,7 +26,9 @@ import { useAuth } from "@/app/components/auth/AuthProvider";
 import { useBackDismiss } from "@/app/hooks/useBackDismiss";
 import { useIsPhone } from "@/app/hooks/useIsPhone";
 import { useStudioPersistence, type StudioLookSeed } from "@/app/hooks/useStudioPersistence";
-import { useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { useGarmentsInList, useWardrobeFeed } from "@/app/hooks/useWardrobeFeed";
+import { downloadPicture } from "@/lib/download-picture";
+import { canvasWithListPictures } from "@/lib/item-pictures";
 import { postJson } from "@/lib/post-json";
 import type { Item } from "@/lib/recommend";
 import {
@@ -108,7 +110,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
 }, ref) {
   const { user, isGuest, isVerifiedAccount } = useAuth();
   const isPhone = useIsPhone();
-  const [editor, setEditor] = useState<StudioEditorState>(() => createEditorState());
+  const [savedEditor, setEditor] = useState<StudioEditorState>(() => createEditorState());
   const wardrobeFeed = useWardrobeFeed(user?.id);
   const userItems = wardrobeFeed.items;
   const wardrobeLoading = wardrobeFeed.loading;
@@ -137,12 +139,20 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     return [...userItems, ...catalog.filter((item) => !userIds.has(item.id)).map((item) => ({ ...item, source: item.source ?? "catalog" as const }))];
   }, [catalog, userItems]);
 
+  // Only what is shown and exported gets the newest pictures: a new link is not an edit to save.
+  const editor = useMemo(
+    () => canvasWithListPictures(savedEditor, new Map(wardrobe.map((item) => [item.id, item]))),
+    [savedEditor, wardrobe],
+  );
+  const onCanvas = useMemo(() => savedEditor.present.nodes.map((node) => node.item), [savedEditor.present.nodes]);
+  useGarmentsInList(wardrobeFeed, onCanvas, active);
+
   const persistence = useStudioPersistence({
     userId: user?.id ?? null,
     isVerifiedAccount,
     items: wardrobe,
     itemsLoading: wardrobeLoading,
-    editor,
+    editor: savedEditor,
     setEditor,
     initialLook,
   });
@@ -251,6 +261,12 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     } finally { setCritiquing(false); }
   }, [persistence.currentSnapshot, persistence.lookId, showToast]);
 
+  async function drawPreview(): Promise<Blob> {
+    const items = await wardrobeFeed.freshItems();
+    const { present } = canvasWithListPictures(editor, new Map(items.map((item) => [item.id, item])));
+    return exportStudioPreview(present.nodes, canvasStyle);
+  }
+
   async function saveToLooks() {
     if (!editor.present.nodes.length) {
       showToast("Add at least one wardrobe piece before saving.");
@@ -264,7 +280,7 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     const swapCount = swapCountRef.current;
     try {
       const result = await persistence.saveToLooks(
-        async () => blobToDataUrl(await exportStudioPreview(editor.present.nodes, canvasStyle)),
+        async () => blobToDataUrl(await drawPreview()),
       );
       if (swapCount === swapCountRef.current) setAnalysis(analyzeManualLook(result.document));
       showToast(result.previewUploaded ? "Saved to Looks with a private preview." : "Look saved; preview upload can be retried later.");
@@ -282,14 +298,8 @@ const OutfitStudio = forwardRef<OutfitStudioHandle, OutfitStudioProps>(function 
     }
     setExporting(true);
     try {
-      const blob = await exportStudioPreview(editor.present.nodes, canvasStyle);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `thelook-outfit-${new Date().toISOString().slice(0, 10)}.webp`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("Clean WebP preview exported.");
+      downloadPicture(await drawPreview(), "thelook-outfit");
+      showToast("Image exported.");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Preview export failed.");
     } finally {

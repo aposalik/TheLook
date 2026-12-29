@@ -3,14 +3,23 @@ import type { StudioAspectRatio } from "./document";
 import type { StudioNode } from "./editor";
 import { containSize, exportSize, gradientLine, parseLinearGradient, type StudioBackground } from "./export-geometry";
 
-function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+function encode(canvas: HTMLCanvasElement, type: "image/webp" | "image/jpeg"): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error("The browser could not encode the outfit preview.")),
-      "image/webp",
+      type,
       0.92,
     );
   });
+}
+
+/**
+ * Safari can't write WebP and makes a PNG instead. With large garments that PNG passes the 4.5 MB Vercel
+ * accepts per request, and the look isn't saved. A JPEG stays near 1 MB, but it has no transparency.
+ */
+export async function canvasToBlob(canvas: HTMLCanvasElement, transparent: boolean): Promise<Blob> {
+  const picture = await encode(canvas, "image/webp");
+  return picture.type === "image/webp" || transparent ? picture : encode(canvas, "image/jpeg");
 }
 
 function paintBackground(context: CanvasRenderingContext2D, background: StudioBackground) {
@@ -62,5 +71,5 @@ export async function exportStudioPreview(
     releaseDrawable(drawable);
   }
 
-  return canvasToBlob(canvas);
+  return canvasToBlob(canvas, background.type === "transparent");
 }

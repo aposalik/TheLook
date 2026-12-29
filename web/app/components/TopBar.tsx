@@ -176,11 +176,11 @@ function DesktopTopBar({
             type="button"
             onClick={onExport}
             disabled={exportDisabled || exportBusy}
-            title={exportDisabled ? `Nothing to export in ${mode === "studio" ? "Outfit Studio" : "Fitting Room"}` : `Export active ${mode === "studio" ? "Studio" : "Fitting Room"} view as WebP`}
+            title={exportDisabled ? `Nothing to export in ${mode === "studio" ? "Outfit Studio" : "Fitting Room"}` : `Export active ${mode === "studio" ? "Studio" : "Fitting Room"} view as an image`}
             className="inline-flex items-center gap-2 rounded-xl border border-[#d9d2c7] bg-white px-3 py-2 text-sm font-semibold text-[#3f3932] shadow-sm transition hover:border-[#a78f6d] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download aria-hidden="true" className="h-4 w-4" />
-            <span className="hidden xl:inline">{exportBusy ? "Exporting…" : "Export WebP"}</span>
+            <span className="hidden xl:inline">{exportBusy ? "Exporting…" : "Export image"}</span>
           </button>
         </div>
       </div>

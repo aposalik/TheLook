@@ -3,11 +3,12 @@ import crypto from "crypto";
 import { CLOTH_V4_UNITS, ClothTaskFailedError, uploadFile, runCloth, pollCloth, toJpeg, type ClothParams } from "@/lib/youcam";
 import { buildUpperCollage } from "@/lib/collage";
 import { fetchRemoteImage, isRemoteUrl, readPublicImage } from "@/lib/remote-image";
-import { uploadToStorage, signedUrl } from "@/lib/storage";
+import { uploadToStorage, signedUrl, signedUrls } from "@/lib/storage";
+import { avatarPath } from "@/lib/storage-path";
 import { reserveQuota, completeJob, failJob, hashIp, trustedIp } from "@/lib/quota";
 import catalog from "@/data/catalog.json";
 import { isClosedOuterOrMid, type Item } from "@/lib/recommend";
-import { partitionTryOnItems } from "@/lib/tryon-plan";
+import { partitionTryOnItems, withFreshPictures } from "@/lib/tryon-plan";
 import { requireVerifiedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { dbInsertAvatar } from "@/lib/db";
@@ -18,10 +19,14 @@ export const maxDuration = 300;
 // here instead of waiting for stale-job expiry.
 const RENDER_DEADLINE_MS = 240_000;
 const RENDER_PIPELINE_VERSION = "v6-full-torso-length";
+const CATALOG_IDS = new Set((catalog as Item[]).map((item) => item.id));
 
-async function resolvePhotoBytes(photoInput: string): Promise<Buffer> {
-  if (isRemoteUrl(photoInput)) return (await fetchRemoteImage(photoInput)).bytes;
-  return Buffer.from(photoInput.split(",").pop()!, "base64");
+/** A stored photo is signed again by its id, because the page's link to it ends after an hour. */
+async function resolvePhotoBytes(photoInput: string, userId: string, avatarId?: string): Promise<Buffer> {
+  if (!isRemoteUrl(photoInput)) return Buffer.from(photoInput.split(",").pop()!, "base64");
+  const path = avatarId ? avatarPath(userId, avatarId) : "";
+  const link = (await signedUrls("avatars", [path])).get(path) ?? photoInput;
+  return (await fetchRemoteImage(link)).bytes;
 }
 
 async function itemBytes(item: Item): Promise<Buffer> {
@@ -66,14 +71,22 @@ export async function POST(req: NextRequest) {
     const supplied = Array.isArray(body.items) ? body.items.slice(0, 12) : [];
     const byId = new Map<string, Item>([...(catalog as Item[]), ...supplied].map((item) => [item.id, item]));
     const itemIds = Array.isArray(body.itemIds) && body.itemIds.length ? body.itemIds : supplied.map((i) => i.id);
-    const items = itemIds.map((id) => byId.get(id)).filter(Boolean) as Item[];
-    if (!items.length || items.length !== itemIds.length) {
+    const requested = itemIds.map((id) => byId.get(id)).filter(Boolean) as Item[];
+    if (!requested.length || requested.length !== itemIds.length) {
       return NextResponse.json({ error: "unknown item in look" }, { status: 400 });
     }
+    const items = await withFreshPictures(requested, userId, CATALOG_IDS, (paths) => signedUrls("wardrobe", paths));
 
     const { renderable, styleOnly, dress, bottom, uppers } = partitionTryOnItems(items);
     if (!dress && !bottom && !uppers.length) {
       return NextResponse.json({ error: "The look has no renderable clothing" }, { status: 400 });
+    }
+    const lost = renderable.find((item) => !CATALOG_IDS.has(item.id) && !item.image);
+    if (lost) {
+      return NextResponse.json(
+        { error: `The picture of "${lost.title}" is missing. Take it off and try again.` },
+        { status: 404 },
+      );
     }
     const renderDiagnostics = {
       pipelineVersion: RENDER_PIPELINE_VERSION,
@@ -85,11 +98,10 @@ export async function POST(req: NextRequest) {
         : null,
     };
 
-    const rawPhotoBytes = await resolvePhotoBytes(body.photoBase64);
+    const rawPhotoBytes = await resolvePhotoBytes(body.photoBase64, userId, body.avatarId);
     const userJpeg = await toJpeg(rawPhotoBytes);
-    const itemFingerprint = items
-      .map((i) => `${i.id}:${crypto.createHash("sha1").update(i.image || "").digest("hex").slice(0, 8)}`)
-      .sort().join("|");
+    // Ids only: a garment keeps its picture for life, while the link to it changes every hour.
+    const itemFingerprint = items.map((item) => item.id).sort().join("|");
     // SHA-256 (64 hex chars) to satisfy the render_jobs fingerprint constraint
     const fingerprint = crypto.createHash("sha256")
       .update(RENDER_PIPELINE_VERSION)
@@ -139,9 +151,9 @@ export async function POST(req: NextRequest) {
         avatarId = avatarId && avatarId !== "00000000-0000-0000-0000-000000000000"
           ? avatarId
           : crypto.randomUUID();
-        const avatarPath = `${userId}/${avatarId}.jpg`;
-        await uploadToStorage("avatars", avatarPath, userJpeg, "image/jpeg");
-        await dbInsertAvatar(supabase, avatarId, avatarPath, userId);
+        const storagePath = avatarPath(userId, avatarId);
+        await uploadToStorage("avatars", storagePath, userJpeg, "image/jpeg");
+        await dbInsertAvatar(supabase, avatarId, storagePath, userId);
       }
     }
 

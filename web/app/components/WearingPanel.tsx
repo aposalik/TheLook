@@ -2,6 +2,7 @@
 
 import { Check, MapPin, Plus, Trash2, X, Zap } from "lucide-react";
 import type { OutfitFeedbackSignal } from "@/lib/outfit-feedback";
+import { sameOutfit } from "@/lib/outfit-history";
 import { STYLE_CHOICES, closedLayerIn, formatArchetype, isRenderable, lookQualityBadge, lookTitle, roleLabelFor, stylistSourceLabel, weatherRange } from "@/lib/look-labels";
 import type { Item, Look, StylePreferences } from "@/lib/recommend";
 
@@ -155,7 +156,7 @@ export default function WearingPanel({
           </div>
           <div className="grid grid-cols-3 gap-2">
             {recommendedLooks.map((look, index) => {
-              const selected = currentLook === look;
+              const selected = currentLook !== null && sameOutfit(currentLook.items, look.items);
               const badge = lookQualityBadge(look);
               return (
                 <div

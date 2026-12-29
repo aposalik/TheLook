@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { uploadToStorage, signedUrl, deleteFromStorage } from "@/lib/storage";
+import { avatarPath } from "@/lib/storage-path";
 import { toJpeg } from "@/lib/youcam";
 import { createClient } from "@/lib/supabase/server";
 import { dbDeleteAvatar, dbInsertAvatar } from "@/lib/db";
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
 
     const raw = Buffer.from(body.imageBase64.split(",").pop()!, "base64");
     const jpeg = await toJpeg(raw);
-    const storagePath = `${userId}/${body.avatarId}.jpg`;
+    const storagePath = avatarPath(userId, body.avatarId);
 
     await uploadToStorage("avatars", storagePath, jpeg, "image/jpeg");
     uploadedPath = storagePath;

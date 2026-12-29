@@ -98,7 +98,7 @@ Write one sentence: "For ___, TheLook lets them ___."
 - `lib/db.ts`: typed query helpers for all 4 tables (avatars, wardrobe_items, user_preferences, saved_looks + items)
 - `avatar/upload` + `wardrobe/upload`: now insert DB rows after Storage upload
 - New DELETE routes: `/api/avatar/[id]`, `/api/wardrobe/[id]`, `/api/looks/[id]` — remove DB row + Storage file
-- New signed-URL routes: `/api/avatar/[id]/url`, `/api/wardrobe/[id]/url`, `/api/renders/[path]/url`
+- New signed-URL routes: `/api/avatar/[id]/url`, `/api/wardrobe/[id]/url`, `/api/renders/[id]`
 - New `/api/looks` (GET + POST) and `/api/preferences` (POST)
 - `FittingRoom.tsx`: `loadFromDb()` loads from DB on mount with localStorage fallback; all mutations write to DB
 - `AddItemModal.tsx`: passes full item metadata to wardrobe upload so DB row is inserted

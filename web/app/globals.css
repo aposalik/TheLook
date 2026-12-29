@@ -49,6 +49,10 @@ body {
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
+/* Links to a person's own pictures end after an hour. Until the new one has loaded, the place stays empty
+   instead of showing the browser's broken-picture icon. WorkspaceShell sets the mark. */
+img[data-failed] { opacity: 0; }
+
 /* Pulling the page down would reload it, and the try-on picture and Undo would be gone. */
 html:has([data-workspace]) { overscroll-behavior-y: none; }
 

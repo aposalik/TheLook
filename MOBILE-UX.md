@@ -182,11 +182,14 @@ Kaynak: [NN/g: Progress Indicators](https://www.nngroup.com/articles/progress-in
 - Chrome'da dokunma emülasyonu: 320×568, 390×844, 667×375 ve 767×1024. Masaüstü düzeni 768×1024 ve 1440×900'de
   ayrıca açıldı.
 - Çentik, Chrome'un safe-area benzetimiyle 390×844 ve 844×390'da denendi.
+- iOS Safari, simülatörde (iPhone Air, iOS 26.4) Xcode UI testinin dokunuşlarıyla: fotoğraf seçme, gardırop paneli,
+  pinch, basılı tutma, klavye, Studio'da kaydetme, paylaşma ve dışa aktarma.
 - Yerel denemelerde try-on sahte sonuçla (`MOCK=1`) çalıştı.
 
 ## Bilinen sınırlar
 
-- Gerçek telefonda ve iOS Safari'de denenmedi. Özellikle pinch, basılı tutma ve klavye açılışı orada kontrol
-  edilmeli.
+- Gerçek telefonda ve uygulama içi tarayıcılarda (Instagram, TikTok) denenmedi. iOS Safari yalnızca simülatörde
+  kontrol edildi.
+- Safari WebP üretemez. Fitting Room orada PNG, Studio ise JPEG dışa aktarır.
 - 1440×900'de yuvarlak sohbet butonu "Save look" butonunun bir kısmını kapatıyor. Bu masaüstü sorunu eskiden de
   vardı ve bu çalışmada değiştirilmedi.

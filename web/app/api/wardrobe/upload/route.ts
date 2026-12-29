@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { uploadToStorage, signedUrl, deleteFromStorage } from "@/lib/storage";
+import { garmentPath } from "@/lib/storage-path";
 import { createClient } from "@/lib/supabase/server";
 import { dbDeleteWardrobeItem, dbInsertWardrobeItem } from "@/lib/db";
 import type { Item } from "@/lib/recommend";
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
     }
     const itemId = body.itemId;
     const raw = Buffer.from(body.imageBase64.split(",").pop()!, "base64");
-    const storagePath = `${userId}/${itemId}.png`;
+    const storagePath = garmentPath(userId, itemId);
 
     await uploadToStorage("wardrobe", storagePath, raw, "image/png");
     uploadedPath = storagePath;

@@ -78,7 +78,7 @@ function WorkspaceMenu({
           <MenuRow
             icon={Download}
             label={exportBusy ? "Exporting…" : "Export image"}
-            description={exportDisabled ? `Nothing to export in ${mode === "studio" ? "Outfit Studio" : "the Fitting Room"} yet.` : "Download the current view as WebP."}
+            description={exportDisabled ? `Nothing to export in ${mode === "studio" ? "Outfit Studio" : "the Fitting Room"} yet.` : "Download the current view."}
             disabled={exportDisabled || exportBusy}
             onClick={run(onExport)}
           />

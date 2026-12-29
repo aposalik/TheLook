@@ -12,7 +12,7 @@ export function createOutfitHistory(present: Item[] = []): OutfitHistory {
   return { past: [], present, future: [] };
 }
 
-function sameOutfit(a: Item[], b: Item[]): boolean {
+export function sameOutfit(a: Item[], b: Item[]): boolean {
   return a.length === b.length && a.every((item, index) => item.id === b[index]!.id);
 }
 
